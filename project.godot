@@ -1,0 +1,14 @@
+; Godot 项目配置文件。一般在编辑器的「项目 > 项目设置」里改，不用手动编辑。
+config_version=5
+
+[application]
+
+config/name="符文卡牌原型"
+run/main_scene="res://scenes/battle.tscn"
+config/features=PackedStringArray("4.4")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"

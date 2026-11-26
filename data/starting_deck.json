@@ -1,0 +1,10 @@
+[
+  { "frame": "basic", "runes": [ { "id": "slash", "level": 1 } ] },
+  { "frame": "basic", "runes": [ { "id": "slash", "level": 1 } ] },
+  { "frame": "basic", "runes": [ { "id": "guard", "level": 1 } ] },
+  { "frame": "basic", "runes": [ { "id": "guard", "level": 1 } ] },
+  { "frame": "swift", "runes": [ { "id": "insight", "level": 1 } ] },
+  { "frame": "basic", "runes": [ { "id": "amplify", "level": 1 }, { "id": "bolt", "level": 1 } ] },
+  { "frame": "focus", "runes": [ { "id": "slash", "level": 3 }, { "id": "on_hit", "level": 1 }, { "id": "bolt", "level": 1 } ] },
+  { "frame": "twin",  "runes": [ { "id": "split", "level": 1 }, { "id": "ignite", "level": 1 }, { "id": "slash", "level": 1 }, { "id": "guard", "level": 1 }, { "id": "guard", "level": 1 } ] }
+]

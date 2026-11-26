@@ -1,0 +1,7 @@
+# Godot 自动生成的缓存，不需要放进版本管理
+.godot/
+export/
+builds/
+playlogs/
+*.tgz
+.DS_Store

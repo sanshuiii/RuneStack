@@ -1,0 +1,11 @@
+{
+  "slash":   { "name": "斩击", "type": "effect",   "kind": "damage", "base": 6, "per_level": 3, "load": 1, "load_per_level": 1 },
+  "bolt":    { "name": "闪电", "type": "effect",   "kind": "damage", "base": 4, "per_level": 2, "load": 2, "load_per_level": 1 },
+  "guard":   { "name": "护甲", "type": "effect",   "kind": "block",  "base": 5, "per_level": 3, "load": 1, "load_per_level": 1 },
+  "insight": { "name": "洞察", "type": "effect",   "kind": "draw",   "base": 2, "per_level": 1, "load": 1, "load_per_level": 1 },
+  "split":   { "name": "分裂", "type": "modifier", "op": "extra_target", "base": 1, "per_level": 0, "load": 2, "load_per_level": 1 },
+  "ignite":  { "name": "点燃", "type": "modifier", "op": "burn",   "base": 3, "per_level": 2, "load": 1, "load_per_level": 1 },
+  "amplify": { "name": "增幅", "type": "modifier", "op": "double", "base": 2, "per_level": 0, "load": 3, "load_per_level": 1 },
+  "on_hit":  { "name": "命中时", "type": "trigger", "cond": "hit",  "base": 0, "per_level": 0, "load": 1, "load_per_level": 0 },
+  "on_kill": { "name": "击杀时", "type": "trigger", "cond": "kill", "base": 0, "per_level": 0, "load": 1, "load_per_level": 0 }
+}

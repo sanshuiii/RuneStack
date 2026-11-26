@@ -1,0 +1,8 @@
+{
+  "basic": { "name": "粗糙卡框", "slots": 2, "cost": 1, "casts": 1, "trait": "", "trait_text": "" },
+  "focus": { "name": "聚焦卡框", "slots": 3, "cost": 1, "casts": 1, "trait": "first_double", "trait_text": "第一个效果数值翻倍" },
+  "swift": { "name": "迅捷卡框", "slots": 2, "cost": 0, "casts": 1, "trait": "draw_after", "trait_text": "执行后抽 1 张牌" },
+  "twin":  { "name": "双生卡框", "slots": 5, "cost": 2, "casts": 2, "trait": "", "trait_text": "" },
+  "grand": { "name": "宏大卡框", "slots": 6, "cost": 3, "casts": 3, "trait": "", "trait_text": "" },
+  "curse": { "name": "反噬诅咒", "slots": 0, "cost": 1, "casts": 0, "trait": "curse", "trait_text": "毫无作用，打出后移除" }
+}

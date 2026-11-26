@@ -1,0 +1,11 @@
+{
+  "player_hp": 60,
+  "energy_per_turn": 3,
+  "hand_size": 5,
+  "load_threshold": 12,
+  "load_decay_per_turn": 3,
+  "backlash_type": "enemy_strength",
+  "backlash_enemy_strength": 2,
+  "backlash_self_damage": 4,
+  "_backlash_type_options": "enemy_strength（敌人力量+2） / self_damage（自己掉血） / curse（往弃牌堆塞一张诅咒牌）"
+}
