@@ -1,10 +1,94 @@
 [
-  { "frame": "basic", "runes": [ { "id": "slash", "level": 1 } ] },
-  { "frame": "basic", "runes": [ { "id": "slash", "level": 1 } ] },
-  { "frame": "basic", "runes": [ { "id": "guard", "level": 1 } ] },
-  { "frame": "basic", "runes": [ { "id": "guard", "level": 1 } ] },
-  { "frame": "swift", "runes": [ { "id": "insight", "level": 1 } ] },
-  { "frame": "basic", "runes": [ { "id": "amplify", "level": 1 }, { "id": "bolt", "level": 1 } ] },
-  { "frame": "focus", "runes": [ { "id": "slash", "level": 3 }, { "id": "on_hit", "level": 1 }, { "id": "bolt", "level": 1 } ] },
-  { "frame": "twin",  "runes": [ { "id": "split", "level": 1 }, { "id": "ignite", "level": 1 }, { "id": "slash", "level": 1 }, { "id": "guard", "level": 1 }, { "id": "guard", "level": 1 } ] }
+  {
+    "name": "斩击",
+    "frame": "basic",
+    "runes": [
+      {
+        "id": "slash",
+        "level": 1
+      }
+    ]
+  },
+  {
+    "name": "斩击",
+    "frame": "basic",
+    "runes": [
+      {
+        "id": "slash",
+        "level": 1
+      }
+    ]
+  },
+  {
+    "name": "斩击",
+    "frame": "basic",
+    "runes": [
+      {
+        "id": "slash",
+        "level": 1
+      }
+    ]
+  },
+  {
+    "name": "守护",
+    "frame": "basic",
+    "runes": [
+      {
+        "id": "guard",
+        "level": 1
+      }
+    ]
+  },
+  {
+    "name": "引火",
+    "frame": "opener",
+    "runes": [
+      {
+        "id": "pass",
+        "level": 1
+      },
+      {
+        "id": "ignite",
+        "level": 1
+      }
+    ]
+  },
+  {
+    "name": "分裂斩",
+    "frame": "basic",
+    "runes": [
+      {
+        "id": "split",
+        "level": 1
+      },
+      {
+        "id": "slash",
+        "level": 1
+      }
+    ]
+  },
+  {
+    "name": "回声",
+    "frame": "finisher",
+    "runes": [
+      {
+        "id": "echo",
+        "level": 1
+      }
+    ]
+  },
+  {
+    "name": "余温",
+    "frame": "basic",
+    "runes": [
+      {
+        "id": "turn_end",
+        "level": 1
+      },
+      {
+        "id": "guard",
+        "level": 1
+      }
+    ]
+  }
 ]

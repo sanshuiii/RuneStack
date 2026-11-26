@@ -7,9 +7,14 @@ const GameData = preload("res://scripts/core/game_data.gd")
 const Battle = preload("res://scripts/core/battle.gd")
 const RuneProgram = preload("res://scripts/core/rune_program.gd")
 
+signal finished(result: String, hp: int)   # 一局模式下战斗结束时发出
+
 var data
 var battle
+var run_mode := false
+var run_args := {}
 var target_index := 0
+var encounter_id := ""
 
 var enemy_row: HBoxContainer
 var log_label: RichTextLabel
@@ -19,16 +24,33 @@ var load_bar: ProgressBar
 var load_label: Label
 var energy_label: Label
 var pile_label: Label
+var channel_label: Label
+var encounter_pick: OptionButton
+var pick_label: Label
 var end_turn_button: Button
 var hand_row: HBoxContainer
 var result_panel: PanelContainer
 var result_label: Label
+var again_button: Button
 
 
 func _ready() -> void:
-	data = GameData.load_all()
+	if data == null:
+		data = GameData.load_all()
 	_apply_cjk_font()
 	_build_ui()
+	if not run_mode:
+		_new_battle()
+
+
+## 一局模式：由地图界面调用，指定遭遇、牌组和当前生命
+func start_run_battle(p_encounter: String, deck: Array, hp: int) -> void:
+	run_mode = true
+	encounter_id = p_encounter
+	run_args = { "deck": deck, "hp": hp }
+	encounter_pick.visible = false
+	pick_label.visible = false
+	again_button.text = "继续"
 	_new_battle()
 
 
@@ -38,7 +60,7 @@ func _new_battle() -> void:
 	battle.logged.connect(_on_logged)
 	log_label.clear()
 	target_index = 0
-	battle.setup(data)
+	battle.setup(data, encounter_id, run_args.get("deck", []), -1, run_args.get("hp", -1))
 	_refresh()
 
 
@@ -51,7 +73,7 @@ func _apply_cjk_font() -> void:
 		return
 	var t := Theme.new()
 	t.default_font = font
-	t.default_font_size = 16
+	t.default_font_size = 18
 	theme = t
 
 
@@ -73,10 +95,29 @@ func _build_ui() -> void:
 	root.add_theme_constant_override("separation", 12)
 	margin.add_child(root)
 
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 16)
+	root.add_child(top)
 	var hint := Label.new()
 	hint.text = "点击敌人选择目标；鼠标停在卡上看预览，点击卡打出。"
 	hint.modulate = Color(1, 1, 1, 0.6)
-	root.add_child(hint)
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(hint)
+	pick_label = Label.new()
+	pick_label.text = "对手："
+	top.add_child(pick_label)
+	encounter_pick = OptionButton.new()
+	var ids: Array = data.encounter_ids()
+	for i in ids.size():
+		var enc: Dictionary = data.enemies.encounters[ids[i]]
+		var tier: String = { "normal": "普通", "elite": "精英", "boss": "Boss" }.get(enc.tier, "")
+		encounter_pick.add_item("[%s] %s" % [tier, enc.name], i)
+	encounter_id = data.enemies.default_encounter
+	encounter_pick.selected = ids.find(encounter_id)
+	encounter_pick.item_selected.connect(func(i):
+		encounter_id = data.encounter_ids()[i]
+		_new_battle())
+	top.add_child(encounter_pick)
 
 	enemy_row = HBoxContainer.new()
 	enemy_row.add_theme_constant_override("separation", 16)
@@ -100,6 +141,10 @@ func _build_ui() -> void:
 	preview_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	preview_label.text = "鼠标停在卡上，这里会显示这次打出会发生什么。"
 	middle.add_child(_panel(preview_label, Color(0.16, 0.14, 0.22)))
+
+	channel_label = Label.new()
+	channel_label.modulate = Color(0.75, 0.9, 1.0)
+	root.add_child(channel_label)
 
 	var status := HBoxContainer.new()
 	status.add_theme_constant_override("separation", 20)
@@ -143,10 +188,14 @@ func _build_ui() -> void:
 	result_label.add_theme_font_size_override("font_size", 32)
 	result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(result_label)
-	var again := Button.new()
-	again.text = "再来一局"
-	again.pressed.connect(_new_battle)
-	box.add_child(again)
+	again_button = Button.new()
+	again_button.text = "再来一局"
+	again_button.pressed.connect(func():
+		if run_mode:
+			finished.emit(battle.result, battle.player.hp)
+		else:
+			_new_battle())
+	box.add_child(again_button)
 
 
 func _panel(child: Control, color: Color) -> PanelContainer:
@@ -174,13 +223,26 @@ func _refresh() -> void:
 	_refresh_hand()
 
 	var p = battle.player
-	player_label.text = "你  生命 %d/%d  护甲 %d" % [p.hp, p.max_hp, p.block]
+	player_label.text = "你  生命 %d/%d  格挡 %d" % [p.hp, p.max_hp, p.block]
+	var end_block: int = battle.preview_turn_end_block() if battle.result == "" else 0
+	if end_block > 0:
+		player_label.text += "（回合结束时 +%d）" % end_block
 	energy_label.text = "能量 %d/%d" % [battle.energy, int(data.config.energy_per_turn)]
 	var threshold := int(data.config.load_threshold)
 	load_label.text = "负荷 %d/%d" % [battle.load_meter, threshold]
 	load_bar.max_value = threshold
 	load_bar.value = battle.load_meter
-	pile_label.text = "抽牌堆 %d  弃牌堆 %d" % [battle.draw_pile.size(), battle.discard_pile.size()]
+	pile_label.text = "抽牌堆 %d  弃牌堆 %d  烧毁 %d" % [battle.draw_pile.size(), battle.discard_pile.size(), battle.exhaust_pile.size()]
+	var pass_names: Array = []
+	for m in battle.pass_mods:
+		pass_names.append(data.rune_label(m))
+	var store_names: Array = []
+	for m in battle.stored_mods:
+		store_names.append(data.rune_label(m))
+	channel_label.text = "传递槽：%s    储存：%s    上一张伤害：%d    本回合伤害：%d    本回合已出牌：%d" % [
+		"、".join(pass_names) if not pass_names.is_empty() else "空",
+		"、".join(store_names) if not store_names.is_empty() else "空",
+		battle.last_damage, battle.turn_damage, battle.played_this_turn]
 	end_turn_button.disabled = battle.result != ""
 
 	result_panel.visible = battle.result != ""
@@ -196,17 +258,22 @@ func _refresh_enemies() -> void:
 	for i in battle.enemies.size():
 		var e = battle.enemies[i]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(240, 110)
+		b.custom_minimum_size = Vector2(230, 120)
 		var lines := ["%s%s" % ["【目标】" if i == target_index else "", e.name]]
 		if e.is_alive():
-			lines.append("生命 %d/%d  护甲 %d" % [e.hp, e.max_hp, e.block])
+			lines.append("生命 %d/%d  格挡 %d" % [e.hp, e.max_hp, e.block])
 			var extra := []
 			if e.burn > 0:
-				extra.append("点燃 %d" % e.burn)
+				extra.append("燃烧 %d" % e.burn)
+			if e.mark > 0:
+				extra.append("标记 %d" % e.mark)
 			if e.strength > 0:
 				extra.append("力量 %d" % e.strength)
 			lines.append("  ".join(extra) if not extra.is_empty() else " ")
 			lines.append("意图：" + e.intent_text())
+			if e.passive_text() != "":
+				lines.append(e.passive_text() + "（悬停看说明）")
+				b.tooltip_text = e.passive_help()
 		else:
 			lines.append("已击败")
 			b.disabled = true
@@ -228,12 +295,12 @@ func _refresh_hand() -> void:
 		var frame: Dictionary = data.frames[card.frame_id]
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(200, 150)
-		b.text = "%s\n%d 费 · 执行 %d · %d 槽\n\n%s" % [
-			frame.name, int(frame.cost), int(frame.casts), int(frame.slots),
+		b.text = "%s%s\n%s框 · %d 费 · %d 槽\n\n%s" % [
+			"【封印】" if card.sealed else "", card.display_name(data), frame.name, int(frame.cost), int(frame.slots),
 			_wrap(RuneProgram.program_text(data, card), 14)]
 		b.disabled = not battle.can_play(i)
 		var idx: int = i
-		b.mouse_entered.connect(func(): preview_label.text = RuneProgram.preview_text(data, card))
+		b.mouse_entered.connect(func(): preview_label.text = RuneProgram.preview_text(data, card, battle))
 		b.pressed.connect(func(): battle.play_card(idx, target_index))
 		hand_row.add_child(b)
 

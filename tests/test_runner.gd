@@ -6,7 +6,11 @@ extends SceneTree
 const GameData = preload("res://scripts/core/game_data.gd")
 const Battle = preload("res://scripts/core/battle.gd")
 const Card = preload("res://scripts/core/card.gd")
-const RuneProgram = preload("res://scripts/core/rune_program.gd")
+const RP = preload("res://scripts/core/rune_program.gd")
+const AI = preload("res://scripts/sim/ai_player.gd")
+const RunMap = preload("res://scripts/core/run_map.gd")
+const RunState = preload("res://scripts/core/run_state.gd")
+const AutoRun = preload("res://scripts/sim/auto_run.gd")
 
 var failures := 0
 var passed := 0
@@ -14,13 +18,21 @@ var passed := 0
 
 func _init() -> void:
 	var data = GameData.load_all()
-	test_compile_groups(data)
-	test_modifiers_and_trigger(data)
-	test_cycling(data)
-	test_first_double_and_amplify(data)
-	test_load_backlash(data)
-	test_dangling(data)
-	test_full_battle_runs(data)
+	test_compile(data)
+	test_condition_text(data)
+	test_pass_and_split(data)
+	test_echo_and_finisher(data)
+	test_triggers(data)
+	test_board_triggers(data)
+	test_amplify_adds(data)
+	test_burn_zone(data)
+	test_load_and_backlash(data)
+	test_enemy_passives(data)
+	test_clone_independent(data)
+	test_ai_battles(data)
+	test_map(data)
+	test_run(data)
+	test_record(data)
 	print("\n通过 %d 项，失败 %d 项" % [passed, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -38,12 +50,15 @@ func r(id: String, level := 1) -> Dictionary:
 
 
 ## 造一场只有固定手牌的战斗，方便测试
-func make_battle(data, cards: Array):
+func make(data, hand_cards: Array, encounter := "e_moss_bone") -> RefCounted:
 	var b = Battle.new()
-	b.setup(data, 1)
-	b.hand = cards
-	b.draw_pile = []
-	b.discard_pile = []
+	b.setup(data, encounter, [], 1)
+	b.hand.clear()
+	b.draw_pile.clear()
+	b.discard_pile.clear()
+	b.pass_mods = []
+	for c in hand_cards:
+		b.hand.append(c)
 	b.energy = 10
 	b.load_meter = 0
 	for e in b.enemies:
@@ -51,88 +66,250 @@ func make_battle(data, cards: Array):
 	return b
 
 
-func test_compile_groups(data) -> void:
-	var c := RuneProgram.compile(data, [r("split"), r("ignite"), r("slash"), r("guard"), r("guard")])
-	check(c.groups.size() == 3, "双生卡示例应编译成 3 组")
-	check(c.groups[0].mods.size() == 2, "第一组应带 2 个修饰")
-	check(c.dangling.is_empty(), "不应有悬空符文")
+func card(frame: String, runes: Array) -> RefCounted:
+	return Card.new(frame, runes)
 
 
-func test_modifiers_and_trigger(data) -> void:
-	# [分裂][点燃][斩击][命中时][闪电]：斩击 6 打两个敌人并点燃 3，每次命中再放闪电 4
-	var card = Card.new("grand", [r("split"), r("ignite"), r("slash"), r("on_hit"), r("bolt")])
-	var b = make_battle(data, [card])
-	var e0_hp: int = b.enemies[0].hp
-	var e1_hp: int = b.enemies[1].hp
+func test_compile(data) -> void:
+	var p := RP.compile(data, [r("power"), r("slash"), r("on_hit"), r("guard")])
+	check(p.segments.size() == 2, "触发器开出第二段")
+	check(p.segments[0].items.size() == 1 and p.segments[0].items[0].mods.size() == 1, "加力修饰斩击")
+	check(p.dangling.is_empty(), "没有悬空")
+	var p2 := RP.compile(data, [r("slash"), r("power")])
+	check(p2.dangling == [1], "末尾的修饰悬空")
+	var p3 := RP.compile(data, [r("freq"), r("slash")])
+	check(p3.dangling == [0], "频次后面不是触发 → 悬空")
+	var p4 := RP.compile(data, [r("freq"), r("on_hit"), r("guard")])
+	check(p4.segments[1].freq == 1, "频次 +1 记在触发上")
+
+
+func test_pass_and_split(data) -> void:
+	var a = card("opener", [r("pass"), r("ignite")])
+	var b2 = card("basic", [r("split"), r("slash")])
+	var b = make(data, [a, b2])
 	b.play_card(0, 0)
-	check(b.enemies[0].hp == e0_hp - 6 - 4, "敌人 1 应受 斩击6 + 闪电4，实际掉了 %d" % (e0_hp - b.enemies[0].hp))
-	check(b.enemies[1].hp == e1_hp - 6 - 4, "敌人 2 应受 斩击6 + 闪电4")
-	check(b.enemies[0].burn == 3 and b.enemies[1].burn == 3, "两个敌人都应被点燃 3")
-	# 负荷：组本身 分裂2+点燃1+斩击1+命中时1=5，闪电触发两次 2×2=4，共 9
-	check(b.load_meter == 9, "负荷应为 9，实际 %d" % b.load_meter)
-
-
-func test_cycling(data) -> void:
-	# 双生卡框每次执行 2 组，共 3 组：第一次跑 组1、组2，第二次跑 组3、组1
-	var card = Card.new("twin", [r("slash"), r("guard"), r("guard")])
-	var b = make_battle(data, [card])
+	check(b.pass_mods.size() == 1, "引火把点燃放进传递槽")
+	var hp0: int = b.enemies[0].hp
+	var hp1: int = b.enemies[1].hp
 	b.play_card(0, 0)
-	check(card.cursor == 2, "第一次打出后游标应在第 3 组")
-	check(b.player.block == 5, "第一次应获得 5 护甲")
-	b.hand = [card]
+	check(b.enemies[0].hp == hp0 - 6 and b.enemies[1].hp == hp1 - 6, "分裂斩打两个敌人各 6")
+	check(b.enemies[0].burn == 3 and b.enemies[1].burn == 3, "收到的点燃作用在两个目标上")
+	check(b.pass_mods.is_empty(), "传递用完即清空")
+	check(b.last_damage == 12, "返回值：上一张伤害 12")
+
+
+func test_echo_and_finisher(data) -> void:
+	var s1 = card("basic", [r("slash")])
+	var echo = card("basic", [r("amplify"), r("echo")])
+	var b = make(data, [s1, echo])
 	b.play_card(0, 0)
-	check(card.cursor == 1, "第二次打出后游标应回到第 2 组")
-	check(b.player.block == 10, "第二次应再获得 5 护甲")
-
-
-func test_first_double_and_amplify(data) -> void:
-	var focus = Card.new("focus", [r("slash", 3)])  # 斩击 Lv3 = 12，聚焦翻倍 = 24
-	var b = make_battle(data, [focus])
 	var hp: int = b.enemies[0].hp
 	b.play_card(0, 0)
-	check(hp - b.enemies[0].hp == 24, "聚焦卡框应让斩击 Lv3 造成 24，实际 %d" % (hp - b.enemies[0].hp))
+	check(b.enemies[0].hp == hp - 6, "回响：6 的 50% = 3，增幅翻倍 = 6")
+	var fin = card("finisher", [r("echo")])
+	var b2 = make(data, [card("basic", [r("slash")]), card("basic", [r("slash")]), fin])
+	b2.play_card(0, 1)
+	b2.play_card(0, 1)
+	var hp2: int = b2.enemies[0].hp
+	b2.play_card(0, 0)
+	check(b2.enemies[0].hp == hp2 - 6, "收尾框：读本回合总和 12 的 50% = 6")
+	var b3 = make(data, [card("basic", [r("echo")])])
+	var hp3: int = b3.enemies[0].hp
+	b3.play_card(0, 0)
+	check(b3.enemies[0].hp == hp3, "第一张就打回响：没有上一张，伤害 0")
 
-	var amp = Card.new("basic", [r("amplify"), r("bolt")])  # 闪电 4 ×2 = 8
-	b = make_battle(data, [amp])
-	hp = b.enemies[0].hp
+
+func test_triggers(data) -> void:
+	# 敌人倒下时：在手牌里就触发，谁打死的都算，每回合 1 次
+	var watcher = card("basic", [r("on_kill"), r("guard")])
+	var b = make(data, [card("basic", [r("split"), r("slash")]), watcher], "e_rats")
+	b.enemies[0].hp = 5
+	b.enemies[1].hp = 5
 	b.play_card(0, 0)
-	check(hp - b.enemies[0].hp == 8, "增幅应让闪电造成 8")
+	check(not b.enemies[0].is_alive() and not b.enemies[1].is_alive() and b.result == "", "分裂斩打死两只老鼠")
+	check(b.player.block == 10, "敌人倒下时：手里的卡触发 1 次（守护 5×2=10），第二个倒下不再触发")
+	var c2 = card("large", [r("split"), r("slash"), r("on_hit"), r("guard")])
+	var b2 = make(data, [c2])
+	b2.play_card(0, 0)
+	check(b2.player.block == 8, "命中两次，但命中时每次打出只触发 1 次（守护 5×1.5≈8）")
+	var c3 = card("large", [r("split"), r("slash"), r("freq"), r("on_hit"), r("guard")])
+	var b3 = make(data, [c3])
+	b3.play_card(0, 0)
+	check(b3.player.block == 16, "频次 +1：命中时触发 2 次")
 
 
-func test_load_backlash(data) -> void:
-	var card = Card.new("basic", [r("amplify", 5), r("bolt", 3)])  # 增幅 Lv5 负荷 7 + 闪电 Lv3 负荷 4 = 11
-	var b = make_battle(data, [card, card])
+func test_board_triggers(data) -> void:
+	var warm = card("basic", [r("turn_end"), r("guard")])
+	var b = make(data, [warm])
 	b.play_card(0, 0)
-	check(b.load_meter == 11, "第一次负荷应为 11")
-	var s0: int = b.enemies[1].strength
+	check(b.player.block == 0, "余温打出时什么也不做")
+	var b2 = make(data, [card("basic", [r("turn_end"), r("guard")])])
+	b2.enemies[0].intents = [{ "type": "block", "value": 1 }]
+	b2.enemies[1].intents = [{ "type": "block", "value": 1 }]
+	b2.end_turn()
+	check(b2.log_lines.any(func(l): return l.contains("获得 8 格挡")), "留在手里：回合结束时获得 5×1.5≈8 格挡")
+
+
+func test_amplify_adds(data) -> void:
+	var c = card("focus", [r("amplify"), r("amplify"), r("slash")])
+	var b = make(data, [c])
+	b.enemies[0].hp = 100
+	var hp: int = b.enemies[0].hp
 	b.play_card(0, 0)
-	check(b.load_meter == 10, "超过阈值 12 后应扣掉 12，剩 10，实际 %d" % b.load_meter)
-	check(b.enemies[1].strength == s0 + 2, "反噬应让活着的敌人力量 +2")
+	check(b.enemies[0].hp == hp - 27, "两个增幅是 ×3，再乘专注 ×1.5：6×3×1.5=27")
 
 
-func test_dangling(data) -> void:
-	var c := RuneProgram.compile(data, [r("slash"), r("on_hit"), r("ignite")])
-	check(c.groups.size() == 1, "应只有 1 组")
-	check(c.dangling.size() == 2, "命中时和点燃后面都没有效果，应悬空 2 个")
+func test_burn_zone(data) -> void:
+	var ember = card("ember", [r("slash"), r("on_burned"), r("guard")])
+	var b = make(data, [ember])
+	var hp: int = b.enemies[0].hp
+	b.play_card(0, 0)
+	check(b.enemies[0].hp == hp - 12, "余烬框数值 ×2")
+	check(b.exhaust_pile.size() == 1, "余烬打出后进烧毁区")
+	check(b.player.block == 20, "被烧毁时：守护 5×2(补偿)×2(余烬)=20")
+	var sac = card("opener", [r("sacrifice")])
+	var curse = Card.new("curse", [], "诅咒")
+	var b2 = make(data, [sac, curse, card("basic", [r("recover")])])
+	b2.energy = 1
+	b2.play_card(0, 0)
+	check(b2.energy == 3 and b2.exhaust_pile.has(curse), "献祭优先烧诅咒，+2 能量")
+	b2.exhaust_pile.append(card("basic", [r("slash")]))
+	b2.play_card(0, 0)
+	check(b2.hand.size() == 1, "回收：从烧毁区取回一张")
 
 
-func test_full_battle_runs(data) -> void:
-	# 用简单策略自动打一整场，确认流程不会卡死或报错
+func test_load_and_backlash(data) -> void:
+	var big = card("grand", [r("amplify"), r("heavy"), r("amplify"), r("heavy")])
+	var b = make(data, [big])
+	b.play_card(0, 0)
+	check(b.backlash_count == 1, "负荷 6+6=12 ≥ 12 → 反噬 1 次")
+	check(b.load_meter == 0, "反噬后负荷扣掉阈值")
+	check(b.enemies[1].strength == 2, "反噬：敌人力量 +2")
+
+
+func test_enemy_passives(data) -> void:
+	var b = make(data, [card("basic", [r("jab")])], "e_thorns")
+	b.play_card(0, 0)
+	check(b.player.hp == 60 - 4, "棘背兽：连刺命中 2 次，反伤 2×2")
+	var b2 = make(data, [card("basic", [r("slash")])], "e_sentinels")
+	b2.enemies[0].hp = 3
+	b2.play_card(0, 0)
+	check(b2.enemies[1].strength == 4 and b2.enemies[1].block == 10, "哨卫共鸣")
+
+
+func test_clone_independent(data) -> void:
+	var b = make(data, [card("basic", [r("slash")])])
+	var c = b.clone()
+	c.play_card(0, 0)
+	check(b.hand.size() == 1 and b.enemies[0].hp == b.enemies[0].max_hp, "试打不影响原战斗")
+
+
+func test_ai_battles(data) -> void:
+	var wins := 0
+	for i in 5:
+		var b = Battle.new()
+		b.quiet = true
+		b.setup(data, "e_moss_bone", [], i)
+		AI.play_battle(b, 40)
+		if b.result == "win":
+			wins += 1
+	check(wins >= 3, "AI 用起始牌组打普通战，5 局至少赢 3 局（实际 %d）" % wins)
+
+
+func test_map(data) -> void:
+	var all_ok := true
+	for sd in 30:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = sd
+		var m := RunMap.generate(rng, data.run.map)
+		# 每个节点都能走到 Boss，且只连向下一层
+		for id in m.nodes:
+			var n: Dictionary = m.nodes[id]
+			if id == "boss":
+				continue
+			if n.next.is_empty():
+				all_ok = false
+			for nid in n.next:
+				if m.nodes[nid].floor != n.floor + 1:
+					all_ok = false
+			if n.floor == 0 and n.type != "combat":
+				all_ok = false
+			if n.floor == m.floors - 1 and n.type != "rest":
+				all_ok = false
+		if RunMap.start_nodes(m).is_empty():
+			all_ok = false
+	check(all_ok, "30 张随机地图：都连得通，第一层是战斗，Boss 前是休息")
+
+
+func test_run(data) -> void:
+	var run = RunState.new()
+	run.start(data, 7)
+	var first: String = run.choices()[0]
+	run.enter(first)
+	check(run.node(first).type == "combat", "第一步是战斗")
+	run.after_battle("win", 40)
+	check(run.hp == 40, "生命跨战斗保留")
+	var opts: Array = run.reward_options()
+	check(opts.size() == 3 and opts.all(func(o): return o.type == "rune"), "普通战斗：3 个符文选 1")
+	run.take(opts[0])
+	check(run.rune_bag.size() == 1, "选中的符文进背包")
+	run.take({ "type": "frame", "frame": "large" })
+	var ci: int = run.deck.size() - 1
+	check(run.deck.size() == data.starting_deck.size() + 1 and run.deck[ci].runes.is_empty(), "空卡框作为新卡进牌组")
+	run.rune_bag = [r("slash"), r("power"), r("on_hit"), r("guard")]
+	run.socket(ci, 0)
+	run.socket(ci, 0, 0)
+	check(RP.program_text(data, Card.from_dict(run.deck[ci])) == "加力 斩击", "编程台：加力插到斩击前面")
+	run.move_rune(ci, 0, 1)
+	check(run.deck[ci].runes[0].id == "slash", "编程台：调换顺序")
+	check(not run.unsocket(ci, 0) and run.deck[ci].runes.size() == 2, "编程台：战斗节点上不能拆符文")
+	run.map.nodes[run.current].type = "rest"
+	run.unsocket(ci, 0)
+	check(run.deck[ci].runes.size() == 1 and run.rune_bag.size() == 3, "编程台：休息节点可以拆下放回背包")
+	run.map.nodes[run.current].type = "combat"
+	check(run.deck[ci].name == "加力卡" or run.deck[ci].name != "", "改过的卡自动起名")
+	run.rune_bag = [r("slash"), r("slash"), r("slash"), r("slash"), r("slash")]
+	var ok_count := 0
+	for k in 5:
+		if run.socket(ci, 0):
+			ok_count += 1
+	check(ok_count == 4 and run.free_slots(ci) == 0, "槽位满了就不能再镶")
+	check(run.rest_heal() == 18 and run.hp == 58, "休息回复 30% 生命")
+	var n_deck: int = run.deck.size()
+	var n_bag: int = run.rune_bag.size()
+	var n_runes: int = run.deck[ci].runes.size()
+	check(run.remove_card(ci) and run.deck.size() == n_deck - 1 and run.rune_bag.size() == n_bag + n_runes, "休息烧牌：卡没了，符文退回背包")
+	var lv: int = run.deck[0].runes[0].level
+	run.upgrade_card(0)
+	check(run.deck[0].runes[0].level == lv + 1, "强化：符文 +1 级")
+	check(data.starting_deck[0].runes[0].level == 1, "强化不会改到原始数据")
+	var finished := 0
+	for sd in 3:
+		var r = AutoRun.play(data, sd)
+		if r.result != "":
+			finished += 1
+	check(finished == 3, "AI 能自动打完 3 整局")
+
+
+## 条件修饰（首发、连段）在描述里要写出来，不然条件不满足时玩家看不到
+func test_condition_text(data) -> void:
+	var c = Card.from_dict({ "frame": "basic", "runes": [r("combo"), r("slash")], "name": "" })
+	var t: String = RP.preview_text(data, c)
+	check(t.contains("连段 ×1.5 还差 2 张"), "描述：连段未生效时也会写出来")
 	var b = Battle.new()
-	b.setup(data, 42)
-	var safety := 0
-	while b.result == "" and safety < 60:
-		var played := true
-		while played and b.result == "":
-			played = false
-			for i in b.hand.size():
-				if b.can_play(i):
-					b.play_card(i, 0)
-					played = true
-					break
-		if b.result == "":
-			b.end_turn()
-		safety += 1
-	check(b.result != "", "自动战斗应在 60 回合内分出胜负")
-	print("自动战斗结果：%s，用了 %d 回合，剩余生命 %d" % [b.result, b.turn, b.player.hp])
-	print("示例预览：\n" + RuneProgram.preview_text(data, Card.new("grand", [r("split"), r("ignite"), r("slash"), r("on_hit"), r("bolt")])))
+	b.quiet = true
+	var deck: Array = []
+	for i in 5:
+		deck.append({ "frame": "warden", "runes": [r("turn_end"), r("guard"), r("guard")], "name": "" })
+	b.setup(data, "e_moss_bone", deck, 1)
+	var pre: int = b.preview_turn_end_block()
+	check(pre > 0 and b.player.block == 0, "界面提示：预演回合结束格挡，不影响真实战斗")
+
+
+## 游玩记录：整局打完能导出走过的每个节点和最终牌组
+func test_record(data) -> void:
+	var run = load("res://scripts/sim/auto_run.gd").play(data, 4242)
+	var rec: Dictionary = run.to_record()
+	var first: Dictionary = rec.path[0]
+	check(rec.path.size() == run.visited.size() and first.has("encounter") and first.has("result") and first.has("turns"), "游玩记录：每个节点都有遭遇和战果")
+	check(rec.deck.size() == run.deck.size() and JSON.stringify(rec) != "", "游玩记录：最终牌组可导出为 JSON")

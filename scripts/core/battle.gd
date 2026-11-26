@@ -1,5 +1,5 @@
 ## 一场战斗的全部规则和状态。这里完全不涉及界面。
-## 原则：逻辑和表现分离。这样可以不开窗口就用测试脚本验证规则（见 tests/）。
+## 原则：逻辑和表现分离。这样可以不开窗口就用测试和模拟器验证规则（见 tests/）。
 extends RefCounted
 
 signal changed               # 状态变了，界面需要刷新
@@ -7,16 +7,21 @@ signal logged(text: String)  # 新的战斗日志
 
 const Combatant = preload("res://scripts/core/combatant.gd")
 const Card = preload("res://scripts/core/card.gd")
-const RuneProgram = preload("res://scripts/core/rune_program.gd")
+const RP = preload("res://scripts/core/rune_program.gd")
+
+const MAX_STEPS := 50   # 安全阀：一次结算超过这么多步就强制停止
 
 var data
 var rng := RandomNumberGenerator.new()
+var quiet := false      # 模拟器用：不写日志、不发信号，跑得更快
 
 var player
 var enemies: Array = []
-var draw_pile: Array = []
+# 牌区
+var draw_pile: Array = []     # 末尾是牌堆顶
 var hand: Array = []
 var discard_pile: Array = []
+var exhaust_pile: Array = []  # 烧毁区：本场战斗不再回来（除非「回收」）
 
 var energy := 0
 var load_meter := 0
@@ -24,32 +29,61 @@ var turn := 0
 var result := ""   # "" 进行中 / "win" / "lose"
 var log_lines: Array = []
 
+# 跨卡通道
+var pass_mods: Array = []      # 传递槽：交给下一张打出的卡
+var stored_mods: Array = []    # 储存：交给下回合第一张卡
+var last_damage := 0           # 返回值：上一张卡造成的伤害
+var turn_damage := 0           # 本回合所有卡造成的伤害总和
+var played_this_turn := 0
 
-func setup(p_data, seed_value: int = -1) -> void:
+# 统计（模拟器用）
+var backlash_count := 0
+var steps := 0
+
+
+func setup(p_data, encounter_id := "", deck: Array = [], seed_value: int = -1, player_hp: int = -1) -> void:
 	data = p_data
 	if seed_value >= 0:
 		rng.seed = seed_value
 	else:
 		rng.randomize()
+	if encounter_id == "":
+		encounter_id = data.enemies.default_encounter
+	if deck.is_empty():
+		deck = data.starting_deck
 
 	player = Combatant.new("你", int(data.config.player_hp))
+	if player_hp > 0:
+		player.hp = player_hp   # 一局中生命跨战斗保留
 	enemies.clear()
-	for enemy_id in data.enemies.encounter:
+	for enemy_id in data.enemies.encounters[encounter_id].enemies:
 		var def: Dictionary = data.enemies.types[enemy_id]
 		var e = Combatant.new(def.name, int(def.hp))
+		e.id = enemy_id
 		e.intents = def.intents
+		e.passives = def.get("passives", {})
 		enemies.append(e)
 
 	draw_pile.clear()
 	hand.clear()
 	discard_pile.clear()
-	for d in data.starting_deck:
-		draw_pile.append(Card.from_dict(d))
+	exhaust_pile.clear()
+	var innate: Array = []
+	for d in deck:
+		var c = Card.from_dict(d)
+		if data.frames[c.frame_id].get("trait", "") == "innate":
+			innate.append(c)
+		else:
+			draw_pile.append(c)
 	_shuffle(draw_pile)
+	draw_pile.append_array(innate)   # 固有：放在牌堆顶，第一回合一定抽到
 
 	load_meter = 0
 	turn = 0
 	result = ""
+	pass_mods = []
+	stored_mods = []
+	backlash_count = 0
 	log_lines.clear()
 	start_player_turn()
 
@@ -61,16 +95,44 @@ func start_player_turn() -> void:
 	energy = int(data.config.energy_per_turn)
 	player.block = 0
 	load_meter = max(0, load_meter - int(data.config.load_decay_per_turn))
+	played_this_turn = 0
+	board_fires = {}
+	turn_damage = 0
+	last_damage = 0
+	pass_mods = stored_mods
+	stored_mods = []
 	add_log("—— 第 %d 回合 ——" % turn)
+
+	for e in enemies:
+		if e.is_alive() and e.passives.has("load_drain"):
+			add_log("%s 吸走你的冷静：负荷 +%d" % [e.name, int(e.passives.load_drain)])
+			add_load(int(e.passives.load_drain))
+
 	draw(int(data.config.hand_size))
-	changed.emit()
+
+	for e in enemies:
+		if e.is_alive() and e.passives.has("seal"):
+			var free: Array = hand.filter(func(c): return not c.sealed)
+			if not free.is_empty():
+				var c = free[rng.randi_range(0, free.size() - 1)]
+				c.sealed = true
+				add_log("%s 封印了「%s」" % [e.name, c.display_name(data)])
+
+	_run_board("turn_start")
+	_check_result()
+	_emit_changed()
 
 
 func can_play(hand_index: int) -> bool:
 	if result != "" or hand_index < 0 or hand_index >= hand.size():
 		return false
-	var frame: Dictionary = data.frames[hand[hand_index].frame_id]
-	return energy >= int(frame.cost)
+	var card = hand[hand_index]
+	if card.sealed:
+		return false
+	return energy >= int(data.frames[card.frame_id].cost)
+
+
+var board_fires := {}   # 「敌人倒下时」这类随时可能发生的战局触发，本回合每张卡每段已触发几次
 
 
 func play_card(hand_index: int, target_index: int) -> bool:
@@ -80,38 +142,94 @@ func play_card(hand_index: int, target_index: int) -> bool:
 	var frame: Dictionary = data.frames[card.frame_id]
 	energy -= int(frame.cost)
 	hand.remove_at(hand_index)
+	steps = 0
+	var played_before := played_this_turn
+	add_log("打出「%s」" % card.display_name(data))
 
 	if frame.get("trait", "") == "curse":
-		add_log("打出 %s，它消散了。" % frame.name)
-		changed.emit()
-		return true   # 诅咒牌打出后直接移除，不进弃牌堆
+		played_this_turn += 1
+		_exhaust(card)
+		_emit_changed()
+		return true
 
 	var target = enemies[target_index] if target_index >= 0 and target_index < enemies.size() else null
 	if target == null or not target.is_alive():
 		target = first_alive_enemy()
-	add_log("打出 %s" % frame.name)
-	RuneProgram.run(data, self, card, target)
-	discard_pile.append(card)
+
+	var prog: Dictionary = RP.program_of(data, card)
+	var received: Array = pass_mods
+	pass_mods = []
+	var out := { "damage": 0, "hits": [], "kills": [] }
+	var ctx := { "comp": 1.0, "played_before": played_before, "received": received, "received_used": false, "out": out }
+	run_items(card, frame, prog.segments[0].items, target, ctx)
+	if not ctx.received_used and not received.is_empty():
+		pass_mods = received + pass_mods   # 这张卡没有能接收的组，传递继续留给下一张
+
+	# 本卡类的执行中触发：只听「打出时」那一段的命中
+	var hits: Array = out.hits.duplicate()
+	var kills: Array = out.kills.duplicate()
+	for si in range(1, prog.segments.size()):
+		var seg: Dictionary = prog.segments[si]
+		var td: Dictionary = data.rune_def(seg.trigger)
+		var src: Array = hits if td.event == "hit" else (kills if td.event == "kill" else [])
+		var fires: int = min(src.size(), 1 + int(seg.freq))
+		for k in fires:
+			if result != "":
+				break
+			var t = src[k] if src[k].is_alive() else first_alive_enemy()
+			if t == null:
+				break
+			add_log("→ %s 触发" % td.name)
+			add_load(data.rune_load(seg.trigger))
+			var c2 := { "comp": float(td.comp), "played_before": played_before, "out": out }
+			run_items(card, frame, seg.items, t, c2)
+
+	last_damage = out.damage
+	turn_damage += out.damage
+	played_this_turn += 1
+	if frame.get("trait", "") == "opener" and played_before == 0:
+		add_log("先手：抽 1 张")
+		draw(1)
+
+	match frame.get("trait", ""):
+		"oneshot": _exhaust(card)
+		"loop": draw_pile.append(card)
+		_: discard_pile.append(card)
 	_check_result()
-	changed.emit()
+	_emit_changed()
 	return true
 
 
 func end_turn() -> void:
 	if result != "":
 		return
-	discard_pile.append_array(hand)
-	hand.clear()
-
-	# 点燃结算
-	for e in enemies:
-		if e.is_alive() and e.burn > 0:
-			var lost: int = _burn_damage(e)
-			add_log("%s 受到点燃伤害 %d" % [e.name, lost])
-			e.burn -= 1
+	_run_board("turn_end")
 	_check_result()
 	if result != "":
-		changed.emit()
+		_emit_changed()
+		return
+
+	var keep: Array = []
+	for c in hand:
+		c.sealed = false
+		if data.frames[c.frame_id].get("trait", "") == "retain":
+			keep.append(c)
+		else:
+			discard_pile.append(c)
+	hand = keep
+	pass_mods = []
+
+	# 燃烧结算：无视格挡，然后减 1
+	for e in enemies:
+		if e.is_alive() and e.burn > 0:
+			var lost: int = min(e.hp, e.burn)
+			e.hp -= lost
+			add_log("%s 受到燃烧伤害 %d" % [e.name, lost])
+			e.burn -= 1
+			_after_enemy_damaged(e)
+	_check_result()
+	if result != "":
+		_emit_changed()
 		return
 
 	# 敌人行动
@@ -123,30 +241,254 @@ func end_turn() -> void:
 		match it.get("type", ""):
 			"attack":
 				for i in int(it.get("times", 1)):
-					var lost: int = player.take_damage(int(it.value) + e.strength)
-					add_log("%s 攻击，你失去 %d 生命" % [e.name, lost])
+					var dmg: int = int(it.value) + e.strength
+					var lost: int = player.take_damage(dmg)
+					if lost < dmg:
+						add_log("%s 攻击 %d，格挡挡下 %d，你失去 %d 生命" % [e.name, dmg, dmg - lost, lost])
+					else:
+						add_log("%s 攻击，你失去 %d 生命" % [e.name, lost])
 			"block":
 				e.block += int(it.value)
-				add_log("%s 获得 %d 护甲" % [e.name, int(it.value)])
+				add_log("%s 获得 %d 格挡" % [e.name, int(it.value)])
 			"buff":
 				e.strength += int(it.value)
 				add_log("%s 力量 +%d" % [e.name, int(it.value)])
+			"curse":
+				for i in int(it.value):
+					discard_pile.append(Card.new("curse", [], "诅咒"))
+				add_log("%s 往你的弃牌堆塞了 %d 张诅咒" % [e.name, int(it.value)])
+		if int(it.get("block", 0)) > 0 and it.get("type", "") != "block":
+			e.block += int(it.block)
+		if e.passives.has("cleanse") and (e.burn > 0 or e.mark > 0):
+			e.burn = 0
+			e.mark = 0
+			add_log("%s 净化了身上的燃烧和标记" % e.name)
 		e.intent_index += 1
 	_check_result()
 	if result == "":
 		start_player_turn()
 	else:
-		changed.emit()
+		_emit_changed()
 
 
-func _burn_damage(e) -> int:
-	# 点燃无视护甲
-	var lost: int = min(e.hp, e.burn)
-	e.hp -= lost
-	return lost
+# ---------------------------------------------------------------- 执行符文
+
+## 依次执行一段里的项目（组 / 流向）
+func run_items(card, frame: Dictionary, items: Array, target, ctx: Dictionary) -> void:
+	var first := true
+	for it in items:
+		if result != "":
+			return
+		if it.type == "flow":
+			add_load(data.rune_load(it.rune))
+			if it.op == "pass":
+				pass_mods.append_array(it.mods)
+				add_log("传递 %d 个修饰给下一张卡" % it.mods.size())
+			else:
+				stored_mods.append_array(it.mods)
+				add_log("储存 %d 个修饰到下回合" % it.mods.size())
+			continue
+		var gctx := ctx.duplicate()
+		gctx.first_group = first
+		if first and not ctx.get("received_used", true):
+			gctx.extra_mods = ctx.received
+			gctx.relay = frame.get("trait", "") == "relay"
+			ctx.received_used = true
+		_execute_group(card, frame, it, target, gctx)
+		first = false
 
 
-# ---------------------------------------------------------------- 给符文程序用的工具函数
+func _execute_group(card, frame: Dictionary, g: Dictionary, target, ctx: Dictionary) -> void:
+	steps += 1
+	if steps > MAX_STEPS:
+		if steps == MAX_STEPS + 1:
+			add_log("结算步数过多，强制停止。")
+		return
+	var s: Dictionary = RP.calc(data, frame, g, ctx)
+	var def: Dictionary = data.rune_def(g.effect)
+	var v: int = data.rune_value(g.effect)
+	var out: Dictionary = ctx.get("out", { "damage": 0, "hits": [], "kills": [] })
+	var targets: Array = []
+	if RP.TARGETED.has(def.kind):
+		targets = enemies.filter(func(e): return e.is_alive()) if s.sweep else pick_targets(target, 1 + int(s.split))
+
+	match def.kind:
+		"damage":
+			for t in targets:
+				for h in int(def.hits):
+					_deal(t, RP.apply(v, s), s, out, def.name)
+		"echo":
+			var read_v: int = turn_damage if frame.get("trait", "") == "finisher" else last_damage
+			for t in targets:
+				_deal(t, RP.apply(read_v * v / 100.0, s), s, out, def.name)
+		"detonate":
+			for t in targets:
+				var layers: int = t.burn
+				t.burn = 0
+				_deal(t, RP.apply(layers * v, s), s, out, def.name)
+		"counter":
+			for t in targets:
+				_deal(t, RP.apply(player.block * v / 100.0, s), s, out, def.name)
+		"burn":
+			for t in targets:
+				var n: int = RP.apply(v, s)
+				t.burn += n
+				add_log("%s：%s 燃烧 +%d" % [def.name, t.name, n])
+		"mark":
+			for t in targets:
+				var n: int = RP.apply(v, s)
+				t.mark += n
+				add_log("%s：%s 标记 +%d" % [def.name, t.name, n])
+		"block":
+			var n: int = RP.apply(v, s)
+			player.block += n
+			add_log("%s：获得 %d 格挡" % [def.name, n])
+		"draw":
+			var n: int = int(round(v * float(ctx.get("comp", 1.0))))
+			add_log("%s：抽 %d 张" % [def.name, n])
+			draw(n)
+		"energy":
+			energy += v
+			add_log("%s：能量 +%d" % [def.name, v])
+		"cool":
+			load_meter = max(0, load_meter - v)
+			add_log("%s：负荷 -%d" % [def.name, v])
+		"sacrifice":
+			var victim = _pick_sacrifice(card)
+			if victim != null:
+				hand.erase(victim)
+				energy += v
+				add_log("%s：烧毁「%s」，能量 +%d" % [def.name, victim.display_name(data), v])
+				_exhaust(victim)
+		"recover":
+			for i in range(exhaust_pile.size() - 1, -1, -1):
+				var c = exhaust_pile[i]
+				if c != card and data.frames[c.frame_id].get("trait", "") != "curse":
+					exhaust_pile.remove_at(i)
+					hand.append(c)
+					add_log("%s：取回「%s」" % [def.name, c.display_name(data)])
+					break
+	add_load(int(s.load))
+
+
+## 造成一次伤害（一次「命中」）
+func _deal(t, amount: int, s: Dictionary, out: Dictionary, src_name: String) -> void:
+	if not t.is_alive():
+		return
+	amount += t.mark
+	t.mark = 0
+	var dealt: int = min(amount, t.hp + t.block)
+	var lost: int = t.take_damage(amount)
+	out.damage += dealt
+	out.hits.append(t)
+	var msg := "%s 对 %s 造成 %d 伤害" % [src_name, t.name, lost]
+	if int(s.ignite) > 0:
+		t.burn += int(s.ignite)
+		msg += "，燃烧 +%d" % int(s.ignite)
+	add_log(msg)
+	if int(s.leech) > 0 and dealt > 0:
+		var heal: int = min(player.max_hp - player.hp, int(dealt * int(s.leech) / 100.0))
+		if heal > 0:
+			player.hp += heal
+			add_log("吸血：回复 %d" % heal)
+	if t.passives.has("thorns"):
+		var back: int = player.take_damage(int(t.passives.thorns))
+		add_log("%s 的尖刺反伤 %d" % [t.name, back])
+	if not t.is_alive():
+		out.kills.append(t)
+	_after_enemy_damaged(t)
+	_check_result()
+
+
+func _after_enemy_damaged(t) -> void:
+	if not t.is_alive():
+		add_log("%s 被击败！" % t.name)
+		for e in enemies:
+			if e != t and e.is_alive() and e.passives.has("resonance"):
+				e.strength += int(e.passives.resonance)
+				e.block += 10
+				add_log("%s 共鸣：力量 +%d，格挡 +10" % [e.name, int(e.passives.resonance)])
+		_run_board("enemy_died")
+		return
+	if t.passives.has("enrage") and not t.enraged and t.hp * 2 <= t.max_hp:
+		t.enraged = true
+		t.strength += int(t.passives.enrage)
+		add_log("%s 狂暴了！力量 +%d" % [t.name, int(t.passives.enrage)])
+
+
+## 战局类触发：只在手牌中生效
+## 预演「回合结束时」：在副本上跑一遍，返回会多出多少格挡（给界面提示用，不影响真实战斗）
+func preview_turn_end_block() -> int:
+	var b = clone()
+	var before: int = b.player.block
+	b._run_board("turn_end")
+	return b.player.block - before
+
+
+func _run_board(event: String) -> void:
+	for card in hand.duplicate():
+		if result != "" or not hand.has(card):
+			continue
+		var prog: Dictionary = RP.program_of(data, card)
+		var frame: Dictionary = data.frames[card.frame_id]
+		for si in range(1, prog.segments.size()):
+			var seg: Dictionary = prog.segments[si]
+			var td: Dictionary = data.rune_def(seg.trigger)
+			if td.event != event:
+				continue
+			var times: int = 1 + int(seg.freq)
+			if event == "enemy_died":
+				# 一次倒下只触发一次；每回合最多 1 + 频次 次
+				var key := "%d:%d" % [card.get_instance_id(), si]
+				if int(board_fires.get(key, 0)) >= times:
+					continue
+				board_fires[key] = int(board_fires.get(key, 0)) + 1
+				times = 1
+			for k in times:
+				var t = first_alive_enemy()
+				if t == null or result != "":
+					break
+				steps = 0
+				add_log("「%s」%s 触发" % [card.display_name(data), td.name])
+				add_load(data.rune_load(seg.trigger))
+				run_items(card, frame, seg.items, t, { "comp": float(td.comp), "played_before": played_this_turn })
+
+
+## 把一张卡送进烧毁区，并处理「被烧毁时」
+func _exhaust(card) -> void:
+	exhaust_pile.append(card)
+	add_log("「%s」被烧毁" % card.display_name(data))
+	var prog: Dictionary = RP.program_of(data, card)
+	var frame: Dictionary = data.frames[card.frame_id]
+	for si in range(1, prog.segments.size()):
+		var seg: Dictionary = prog.segments[si]
+		var td: Dictionary = data.rune_def(seg.trigger)
+		if td.event != "burned" or card.burned_fires >= 1 + int(seg.freq):
+			continue
+		var t = first_alive_enemy()
+		if t == null:
+			return
+		card.burned_fires += 1
+		add_log("→ %s 触发" % td.name)
+		add_load(data.rune_load(seg.trigger))
+		run_items(card, frame, seg.items, t, { "comp": float(td.comp), "played_before": played_this_turn })
+
+
+func _pick_sacrifice(except_card):
+	var best = null
+	var best_score := 999
+	for c in hand:
+		if c == except_card:
+			continue
+		var f: Dictionary = data.frames[c.frame_id]
+		var sc: int = -100 if f.get("trait", "") == "curse" else int(f.cost) * 10 + c.runes.size()
+		if sc < best_score:
+			best_score = sc
+			best = c
+	return best
+
+
+# ---------------------------------------------------------------- 工具函数
 
 func draw(n: int) -> void:
 	for i in n:
@@ -156,6 +498,7 @@ func draw(n: int) -> void:
 			draw_pile = discard_pile
 			discard_pile = []
 			_shuffle(draw_pile)
+			add_log("弃牌堆洗回抽牌堆")
 		hand.append(draw_pile.pop_back())
 
 
@@ -168,26 +511,27 @@ func first_alive_enemy():
 
 ## 主目标 + 其余活着的敌人，最多 count 个
 func pick_targets(main_target, count: int) -> Array:
-	var result_list: Array = []
+	var list: Array = []
 	if main_target != null and main_target.is_alive():
-		result_list.append(main_target)
+		list.append(main_target)
 	for e in enemies:
-		if result_list.size() >= count:
+		if list.size() >= count:
 			break
-		if e.is_alive() and not result_list.has(e):
-			result_list.append(e)
-	return result_list
+		if e.is_alive() and not list.has(e):
+			list.append(e)
+	return list
 
 
 func add_load(amount: int) -> void:
 	load_meter += amount
 	var threshold := int(data.config.load_threshold)
-	while load_meter >= threshold:
+	while load_meter >= threshold and result == "":
 		load_meter -= threshold
 		_backlash()
 
 
 func _backlash() -> void:
+	backlash_count += 1
 	match String(data.config.backlash_type):
 		"enemy_strength":
 			var v := int(data.config.backlash_enemy_strength)
@@ -200,18 +544,29 @@ func _backlash() -> void:
 			player.hp = max(0, player.hp - v)
 			add_log("【反噬】负荷溢出！你失去 %d 生命" % v)
 		"curse":
-			discard_pile.append(Card.new("curse", []))
+			discard_pile.append(Card.new("curse", [], "诅咒"))
 			add_log("【反噬】负荷溢出！一张诅咒牌混进了你的弃牌堆")
+	for e in enemies:
+		if e.is_alive() and e.passives.has("backlash_feed"):
+			e.block += int(e.passives.backlash_feed)
+			add_log("%s 吞下反噬：格挡 +%d" % [e.name, int(e.passives.backlash_feed)])
 
 
 func add_log(text: String) -> void:
+	if quiet:
+		return
 	log_lines.append(text)
 	logged.emit(text)
 
 
-# ---------------------------------------------------------------- 内部
+func _emit_changed() -> void:
+	if not quiet:
+		changed.emit()
+
 
 func _check_result() -> void:
+	if result != "":
+		return
 	if player.hp <= 0:
 		result = "lose"
 		add_log("你被击败了……")
@@ -226,3 +581,43 @@ func _shuffle(arr: Array) -> void:
 		var tmp = arr[i]
 		arr[i] = arr[j]
 		arr[j] = tmp
+
+
+## 复制整场战斗（模拟器的 AI 用它「试打」每张牌，看哪个结果最好）
+func clone() -> RefCounted:
+	var b = get_script().new()
+	b.data = data
+	b.quiet = true
+	b.rng.seed = rng.seed
+	b.rng.state = rng.state
+	b.player = player.copy()
+	var emap := {}
+	for e in enemies:
+		var ne = e.copy()
+		emap[e] = ne
+		b.enemies.append(ne)
+	var cmap := {}
+	b.draw_pile = _copy_cards(draw_pile, cmap)
+	b.hand = _copy_cards(hand, cmap)
+	b.discard_pile = _copy_cards(discard_pile, cmap)
+	b.exhaust_pile = _copy_cards(exhaust_pile, cmap)
+	b.energy = energy
+	b.load_meter = load_meter
+	b.turn = turn
+	b.result = result
+	b.pass_mods = pass_mods.duplicate()
+	b.stored_mods = stored_mods.duplicate()
+	b.last_damage = last_damage
+	b.turn_damage = turn_damage
+	b.played_this_turn = played_this_turn
+	b.backlash_count = backlash_count
+	return b
+
+
+static func _copy_cards(arr: Array, cmap: Dictionary) -> Array:
+	var out: Array = []
+	for c in arr:
+		if not cmap.has(c):
+			cmap[c] = c.copy()
+		out.append(cmap[c])
+	return out

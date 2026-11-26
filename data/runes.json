@@ -1,11 +1,316 @@
 {
-  "slash":   { "name": "斩击", "type": "effect",   "kind": "damage", "base": 6, "per_level": 3, "load": 1, "load_per_level": 1 },
-  "bolt":    { "name": "闪电", "type": "effect",   "kind": "damage", "base": 4, "per_level": 2, "load": 2, "load_per_level": 1 },
-  "guard":   { "name": "护甲", "type": "effect",   "kind": "block",  "base": 5, "per_level": 3, "load": 1, "load_per_level": 1 },
-  "insight": { "name": "洞察", "type": "effect",   "kind": "draw",   "base": 2, "per_level": 1, "load": 1, "load_per_level": 1 },
-  "split":   { "name": "分裂", "type": "modifier", "op": "extra_target", "base": 1, "per_level": 0, "load": 2, "load_per_level": 1 },
-  "ignite":  { "name": "点燃", "type": "modifier", "op": "burn",   "base": 3, "per_level": 2, "load": 1, "load_per_level": 1 },
-  "amplify": { "name": "增幅", "type": "modifier", "op": "double", "base": 2, "per_level": 0, "load": 3, "load_per_level": 1 },
-  "on_hit":  { "name": "命中时", "type": "trigger", "cond": "hit",  "base": 0, "per_level": 0, "load": 1, "load_per_level": 0 },
-  "on_kill": { "name": "击杀时", "type": "trigger", "cond": "kill", "base": 0, "per_level": 0, "load": 1, "load_per_level": 0 }
+  "_说明": "cat：trigger 触发 / flow 流向 / modifier 修饰 / effect 效果。base + per_level×(等级-1) 是数值，load 同理。comp 是触发的数值补偿。",
+  "on_hit": {
+    "name": "命中时",
+    "cat": "trigger",
+    "event": "hit",
+    "scope": "self",
+    "comp": 1.5,
+    "load": 1,
+    "load_per_level": 0,
+    "text": "本次打出命中敌人后，执行后面这一段（数值 ×1.5）"
+  },
+  "on_kill": {
+    "name": "敌人倒下时",
+    "cat": "trigger",
+    "event": "enemy_died",
+    "scope": "board",
+    "comp": 2.0,
+    "load": 1,
+    "load_per_level": 0,
+    "text": "任何敌人倒下时若在手牌中，执行后面这一段（谁打死的都算，每回合 1 次，数值 ×2）"
+  },
+  "on_burned": {
+    "name": "被烧毁时",
+    "cat": "trigger",
+    "event": "burned",
+    "scope": "self",
+    "comp": 2.0,
+    "load": 1,
+    "load_per_level": 0,
+    "text": "本卡被烧毁时，执行后面这一段（每场 1 次，数值 ×2）"
+  },
+  "turn_start": {
+    "name": "回合开始时",
+    "cat": "trigger",
+    "event": "turn_start",
+    "scope": "board",
+    "comp": 1.0,
+    "load": 1,
+    "load_per_level": 0,
+    "text": "回合开始时若在手牌中，执行后面这一段"
+  },
+  "turn_end": {
+    "name": "回合结束时",
+    "cat": "trigger",
+    "event": "turn_end",
+    "scope": "board",
+    "comp": 1.5,
+    "load": 1,
+    "load_per_level": 0,
+    "text": "回合结束时若在手牌中，执行后面这一段（数值 ×1.5）"
+  },
+  "pass": {
+    "name": "传递",
+    "cat": "flow",
+    "op": "pass",
+    "load": 0,
+    "load_per_level": 0,
+    "text": "后面的修饰不在本卡生效，交给下一张打出的卡"
+  },
+  "store": {
+    "name": "储存",
+    "cat": "flow",
+    "op": "store",
+    "load": 1,
+    "load_per_level": 0,
+    "text": "后面的修饰留给下回合第一张打出的卡"
+  },
+  "power": {
+    "name": "加力",
+    "cat": "modifier",
+    "op": "add",
+    "base": 3,
+    "per_level": 2,
+    "load": 1,
+    "load_per_level": 1,
+    "text": "数值 +X"
+  },
+  "amplify": {
+    "name": "增幅",
+    "cat": "modifier",
+    "op": "amp",
+    "base": 1,
+    "per_level": 0,
+    "load": 3,
+    "load_per_level": 1,
+    "text": "数值翻倍（多个增幅相加：两个是 ×3）"
+  },
+  "split": {
+    "name": "分裂",
+    "cat": "modifier",
+    "op": "split",
+    "base": 1,
+    "per_level": 0,
+    "load": 2,
+    "load_per_level": 1,
+    "text": "多 1 个目标"
+  },
+  "sweep": {
+    "name": "横扫",
+    "cat": "modifier",
+    "op": "sweep",
+    "base": 0,
+    "per_level": 0,
+    "load": 2,
+    "load_per_level": 1,
+    "text": "作用于全体敌人，数值 -40%"
+  },
+  "ignite": {
+    "name": "点燃",
+    "cat": "modifier",
+    "op": "ignite",
+    "base": 3,
+    "per_level": 2,
+    "load": 1,
+    "load_per_level": 1,
+    "text": "每个目标附带 X 层燃烧"
+  },
+  "leech": {
+    "name": "吸血",
+    "cat": "modifier",
+    "op": "leech",
+    "base": 30,
+    "per_level": 10,
+    "load": 2,
+    "load_per_level": 1,
+    "text": "回复造成伤害的 X%"
+  },
+  "freq": {
+    "name": "频次",
+    "cat": "modifier",
+    "op": "freq",
+    "base": 1,
+    "per_level": 0,
+    "load": 2,
+    "load_per_level": 1,
+    "text": "放在触发前：触发次数上限 +1"
+  },
+  "first": {
+    "name": "首发",
+    "cat": "modifier",
+    "op": "first",
+    "base": 0,
+    "per_level": 0,
+    "load": 1,
+    "load_per_level": 1,
+    "text": "若是本回合第一张牌，数值 ×2"
+  },
+  "combo": {
+    "name": "连段",
+    "cat": "modifier",
+    "op": "combo",
+    "base": 0,
+    "per_level": 0,
+    "load": 1,
+    "load_per_level": 1,
+    "text": "若是本回合第 3 张及以后，数值 ×1.5"
+  },
+  "slash": {
+    "name": "斩击",
+    "cat": "effect",
+    "kind": "damage",
+    "role": "直接",
+    "base": 6,
+    "per_level": 3,
+    "hits": 1,
+    "load": 1,
+    "load_per_level": 1,
+    "text": "造成 X 伤害"
+  },
+  "heavy": {
+    "name": "重击",
+    "cat": "effect",
+    "kind": "damage",
+    "role": "直接",
+    "base": 9,
+    "per_level": 3,
+    "hits": 1,
+    "load": 3,
+    "load_per_level": 1,
+    "text": "造成 X 伤害"
+  },
+  "jab": {
+    "name": "连刺",
+    "cat": "effect",
+    "kind": "damage",
+    "role": "直接",
+    "base": 3,
+    "per_level": 1,
+    "hits": 2,
+    "load": 1,
+    "load_per_level": 1,
+    "text": "造成 X 伤害 2 次"
+  },
+  "guard": {
+    "name": "守护",
+    "cat": "effect",
+    "kind": "block",
+    "role": "直接",
+    "base": 5,
+    "per_level": 3,
+    "load": 1,
+    "load_per_level": 1,
+    "text": "获得 X 格挡"
+  },
+  "insight": {
+    "name": "洞察",
+    "cat": "effect",
+    "kind": "draw",
+    "role": "直接",
+    "base": 2,
+    "per_level": 1,
+    "load": 1,
+    "load_per_level": 1,
+    "text": "抽 X 张牌"
+  },
+  "charge": {
+    "name": "充能",
+    "cat": "effect",
+    "kind": "energy",
+    "role": "直接",
+    "base": 1,
+    "per_level": 1,
+    "load": 2,
+    "load_per_level": 2,
+    "text": "获得 X 点能量"
+  },
+  "cool": {
+    "name": "冷却",
+    "cat": "effect",
+    "kind": "cool",
+    "role": "直接",
+    "base": 3,
+    "per_level": 2,
+    "load": 0,
+    "load_per_level": 0,
+    "text": "负荷 -X"
+  },
+  "scorch": {
+    "name": "灼烧",
+    "cat": "effect",
+    "kind": "burn",
+    "role": "铺垫",
+    "base": 5,
+    "per_level": 2,
+    "load": 1,
+    "load_per_level": 1,
+    "text": "给目标挂 X 层燃烧"
+  },
+  "mark": {
+    "name": "标记",
+    "cat": "effect",
+    "kind": "mark",
+    "role": "铺垫",
+    "base": 6,
+    "per_level": 3,
+    "load": 1,
+    "load_per_level": 1,
+    "text": "目标受到的下一次伤害 +X"
+  },
+  "echo": {
+    "name": "回响",
+    "cat": "effect",
+    "kind": "echo",
+    "role": "读取",
+    "base": 50,
+    "per_level": 25,
+    "load": 2,
+    "load_per_level": 1,
+    "text": "造成上一张卡伤害 X% 的伤害"
+  },
+  "detonate": {
+    "name": "引爆",
+    "cat": "effect",
+    "kind": "detonate",
+    "role": "读取",
+    "base": 2,
+    "per_level": 1,
+    "load": 2,
+    "load_per_level": 1,
+    "text": "造成目标燃烧层数 ×X 的伤害，并清除燃烧"
+  },
+  "counter": {
+    "name": "反击",
+    "cat": "effect",
+    "kind": "counter",
+    "role": "读取",
+    "base": 100,
+    "per_level": 25,
+    "load": 2,
+    "load_per_level": 1,
+    "text": "造成当前格挡 X% 的伤害"
+  },
+  "sacrifice": {
+    "name": "献祭",
+    "cat": "effect",
+    "kind": "sacrifice",
+    "role": "牌区",
+    "base": 2,
+    "per_level": 1,
+    "load": 1,
+    "load_per_level": 0,
+    "text": "烧毁一张手牌（优先诅咒），获得 X 点能量"
+  },
+  "recover": {
+    "name": "回收",
+    "cat": "effect",
+    "kind": "recover",
+    "role": "牌区",
+    "base": 1,
+    "per_level": 0,
+    "load": 4,
+    "load_per_level": 0,
+    "text": "从烧毁区取回最近烧掉的一张牌到手牌"
+  }
 }

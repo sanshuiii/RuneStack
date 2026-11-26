@@ -4,11 +4,16 @@ config_version=5
 [application]
 
 config/name="符文卡牌原型"
-run/main_scene="res://scenes/battle.tscn"
+run/main_scene="res://scenes/run.tscn"
 config/features=PackedStringArray("4.4")
 
 [display]
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
+window/size/mode=2
 window/stretch/mode="canvas_items"
+
+[rendering]
+
+textures/vram_compression/import_etc2_astc=true

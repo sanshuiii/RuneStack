@@ -7,6 +7,8 @@ var frames: Dictionary
 var runes: Dictionary
 var enemies: Dictionary
 var starting_deck: Array
+var run: Dictionary
+var tutorial: Dictionary
 
 
 static func load_all(dir := "res://data") -> RefCounted:
@@ -16,6 +18,8 @@ static func load_all(dir := "res://data") -> RefCounted:
 	d.runes = _read(dir + "/runes.json")
 	d.enemies = _read(dir + "/enemies.json")
 	d.starting_deck = _read(dir + "/starting_deck.json")
+	d.run = _read(dir + "/run.json")
+	d.tutorial = _read(dir + "/tutorial.json")
 	return d
 
 
@@ -26,16 +30,16 @@ static func _read(path: String):
 	return parsed
 
 
-## 一个符文实例在某个等级下的数值（伤害、护甲、点燃层数等）
+## 一个符文实例在某个等级下的数值
 func rune_value(rune: Dictionary) -> int:
 	var def: Dictionary = runes[rune.id]
-	return int(def.base + def.per_level * (rune.level - 1))
+	return int(def.get("base", 0) + def.get("per_level", 0) * (int(rune.level) - 1))
 
 
 ## 一个符文实例在某个等级下的负荷
 func rune_load(rune: Dictionary) -> int:
 	var def: Dictionary = runes[rune.id]
-	return int(def.load + def.load_per_level * (rune.level - 1))
+	return int(def.get("load", 0) + def.get("load_per_level", 0) * (int(rune.level) - 1))
 
 
 func rune_def(rune: Dictionary) -> Dictionary:
@@ -45,6 +49,32 @@ func rune_def(rune: Dictionary) -> Dictionary:
 func rune_label(rune: Dictionary) -> String:
 	var def := rune_def(rune)
 	var text: String = def.name
-	if rune.level > 1:
-		text += "Lv%d" % rune.level
+	if int(rune.level) > 1:
+		text += "Lv%d" % int(rune.level)
 	return text
+
+
+## 所有真正的符文 id（跳过以 _ 开头的说明字段）
+func rune_ids() -> Array:
+	var out: Array = []
+	for k in runes.keys():
+		if not String(k).begins_with("_"):
+			out.append(k)
+	return out
+
+
+func encounter_ids() -> Array:
+	return enemies.encounters.keys()
+
+
+## 按权重抽一个键，比如 { "combat": 50, "elite": 20 }
+static func weighted_pick(weights: Dictionary, rng: RandomNumberGenerator) -> String:
+	var total := 0.0
+	for k in weights:
+		total += float(weights[k])
+	var roll := rng.randf() * total
+	for k in weights:
+		roll -= float(weights[k])
+		if roll < 0.0:
+			return k
+	return weights.keys()[-1]
