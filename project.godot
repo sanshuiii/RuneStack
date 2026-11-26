@@ -6,6 +6,7 @@ config_version=5
 config/name="符文卡牌原型"
 run/main_scene="res://scenes/run.tscn"
 config/features=PackedStringArray("4.4")
+config/icon="res://assets/icon.png"
 
 [display]
 

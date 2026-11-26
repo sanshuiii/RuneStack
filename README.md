@@ -1,6 +1,16 @@
-# 符文卡牌 · 原型 v0.2
+# 符文卡牌 · 原型 v0.3
 
-一场能玩的战斗，用来验证「卡即函数」：组牌时写函数（每张卡的符文），战斗中决定调用顺序（出牌顺序）。美术全部是色块占位。
+一场能玩的战斗，用来验证「卡即函数」：组牌时写函数（每张卡的符文），战斗中决定调用顺序（出牌顺序）。
+
+## v0.3：换上美术
+
+界面从色块换成了统一的手绘风格（粗描边、暗色调），玩法和数值没有改。
+风格规则、学到的美术原则、怎么改图见 **ART.md**；每个素材的来源和许可见 **CREDITS.md**（全部自制或 OFL 字体，可商用）。
+
+- 战斗：角色立绘站在场景里，敌人头顶显示意图图标，扇形手牌，悬停放大并在旁边显示预览；受击闪白、伤害飘字、出牌飞出、回合横幅。
+- 地图：羊皮纸 + 手绘节点图标，走过的路是红墨线，小法师标出当前位置。
+- 奖励 / 休息 / 编程台 / 教程：深色面板，符文显示为按类别上色的宝石（触发金、流向紫、修饰蓝、效果红）。
+- 自动截图：`godot --path . --resolution 1280x720 --script res://tests/screenshot.gd -- <输出文件夹>`
 
 ## v0.2 改了什么
 
@@ -65,6 +75,10 @@ scripts/core/run_state.gd  ← 一局的状态：位置、生命、牌组、奖�
 scripts/sim/auto_run.gd    ← 让 AI 自动打完整局
 scripts/ui/run_ui.gd       ← 大地图界面（主场景 scenes/run.tscn）
 scripts/ui/battle_ui.gd    ← 战斗界面
+scripts/ui/art.gd          ← 界面颜色、字体、主题（换风格只改这里）
+scripts/ui/card_view.gd    ← 一张卡的样子
+scripts/ui/fighter_view.gd ← 战场上的一个角色
+assets/                  ← 美术资源（由 art_src/ 生成，见 ART.md）
 tests/test_runner.gd     ← 规则测试（42 项）
 tests/simulate.gd        ← 平衡模拟器
 tests/map_stats.gd       ← 统计地图和奖励卡的实际分布，写入 map_stats.json

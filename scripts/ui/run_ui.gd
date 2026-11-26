@@ -1,6 +1,7 @@
 ## 一局游戏的界面：大地图 → 战斗 → 奖励 → 地图……直到打败 Boss 或倒下。
 ## 规则都在 scripts/core/run_state.gd，这里只负责显示和把点击转成调用。
 ## 地图横向从左往右走：每一列是一层，只能走到下一列相连的节点。
+## 美术：地图是一张羊皮纸，节点是手绘图标，路线是墨线；弹层（奖励、休息、编程台）是深色面板。
 extends Control
 
 const GameData = preload("res://scripts/core/game_data.gd")
@@ -8,23 +9,25 @@ const RunState = preload("res://scripts/core/run_state.gd")
 const Card = preload("res://scripts/core/card.gd")
 const RP = preload("res://scripts/core/rune_program.gd")
 const MapCanvas = preload("res://scripts/ui/map_canvas.gd")
+const Art = preload("res://scripts/ui/art.gd")
+const CardView = preload("res://scripts/ui/card_view.gd")
 const BattleScene = preload("res://scenes/battle.tscn")
 
-const ICON := { "combat": "战", "elite": "精", "rest": "休", "treasure": "宝", "boss": "王" }
-const COLOR := {
-	"combat": Color(0.55, 0.6, 0.7), "elite": Color(0.95, 0.5, 0.35), "rest": Color(0.45, 0.8, 0.55),
-	"treasure": Color(0.95, 0.8, 0.35), "boss": Color(0.85, 0.35, 0.6),
-}
+const ICON := { "combat": "node_combat", "elite": "node_elite", "rest": "node_rest", "treasure": "node_treasure", "boss": "node_boss" }
+const MAP_POS := Vector2(28, 70)
 const MAP_W := 860.0
-const MAP_H := 520.0
+const MAP_H := 540.0
 
 var data
 var run
 var map_root: Control
 var canvas
+var hp_label: Label
+var deck_count_label: Label
 var info_label: Label
 var deck_label: RichTextLabel
-var overlay: PanelContainer
+var overlay: Control
+var overlay_panel: PanelContainer
 var overlay_box: VBoxContainer
 var battle_ui = null
 var workshop_button: Button
@@ -34,11 +37,7 @@ var ws_slot := -1     # 选中的格子（-1 = 没选）
 
 func _ready() -> void:
 	data = GameData.load_all()
-	var font = load("res://fonts/NotoSansSC.ttf")
-	var t := Theme.new()
-	t.default_font = font
-	t.default_font_size = 18
-	theme = t
+	theme = Art.build_theme(18)
 	_build_ui()
 	_new_run()
 	if not _tutorial_seen():
@@ -55,74 +54,106 @@ func _new_run() -> void:
 # ---------------------------------------------------------------- 搭界面
 
 func _build_ui() -> void:
-	var bg := ColorRect.new()
-	bg.color = Color(0.09, 0.10, 0.13)
+	var bg := TextureRect.new()
+	bg.texture = Art.tex("bg/map.jpg")
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 16)
-	add_child(margin)
-
-	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 10)
-	margin.add_child(root)
-
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 20)
-	root.add_child(top)
-	info_label = Label.new()
-	info_label.add_theme_font_size_override("font_size", 20)
+	# 顶部状态条
+	var top := PanelContainer.new()
+	top.add_theme_stylebox_override("panel", Art.box("ui/panel_dark", 24, Vector4(20, 4, 14, 4)))
+	top.position = Vector2(-8, -8)
+	top.size = Vector2(1296, 58)
+	add_child(top)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	top.add_child(row)
+	row.add_child(Art.icon("icons/heart", 36, "生命：战斗之间不会自动回复"))
+	hp_label = Art.label("", 22, Color("ff8a7a"), Art.font_num(), 6)
+	hp_label.custom_minimum_size.x = 90
+	row.add_child(hp_label)
+	row.add_child(Art.icon("icons/deck", 36, "牌组张数"))
+	deck_count_label = Art.label("", 22, Art.TEXT, Art.font_num(), 6)
+	deck_count_label.custom_minimum_size.x = 50
+	row.add_child(deck_count_label)
+	info_label = Art.label("", 20, Art.GOLD, Art.font_title(), 5)
 	info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(info_label)
+	row.add_child(info_label)
 	workshop_button = Button.new()
+	workshop_button.icon = Art.tex("icons/workshop")
+	workshop_button.expand_icon = false
+	workshop_button.add_theme_constant_override("icon_max_width", 30)
 	workshop_button.pressed.connect(func():
 		ws_slot = -1
 		_show_workshop())
-	top.add_child(workshop_button)
+	row.add_child(workshop_button)
 	var help := Button.new()
 	help.text = "教程"
 	help.pressed.connect(func(): _show_tutorial(0))
-	top.add_child(help)
-	var legend := Label.new()
-	legend.text = "从左往右走，每次选下一列里相连的一个节点。　战 = 普通战斗　精 = 精英　休 = 休息　宝 = 宝箱　王 = Boss"
-	legend.modulate = Color(1, 1, 1, 0.6)
-	root.add_child(legend)
+	row.add_child(help)
 
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root.add_child(row)
-
+	# 地图
 	map_root = Control.new()
-	map_root.custom_minimum_size = Vector2(MAP_W, MAP_H)
-	row.add_child(map_root)
+	map_root.position = MAP_POS
+	map_root.size = Vector2(MAP_W, MAP_H)
+	add_child(map_root)
 	canvas = MapCanvas.new()
 	canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
 	canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map_root.add_child(canvas)
 
+	# 图例
+	var legend_panel := PanelContainer.new()
+	legend_panel.add_theme_stylebox_override("panel", Art.box("ui/panel_dark", 24, Vector4(18, 4, 14, 4)))
+	legend_panel.position = Vector2(24, 650)
+	legend_panel.modulate.a = 0.92
+	add_child(legend_panel)
+	var legend := HBoxContainer.new()
+	legend.add_theme_constant_override("separation", 6)
+	legend_panel.add_child(legend)
+	legend.add_child(Art.label("从左往右走，每次选下一列里相连的节点：", 15, Art.DIM))
+	for k in ["combat", "elite", "rest", "treasure", "boss"]:
+		legend.add_child(Art.icon("icons/" + ICON[k], 30))
+		var l := Art.label(RunState.TYPE_NAME[k] + "　", 15, Art.TEXT, Art.font_bold())
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		legend.add_child(l)
+
+	# 牌组面板
+	var deck_panel := PanelContainer.new()
+	deck_panel.position = Vector2(910, 66)
+	deck_panel.size = Vector2(354, 636)
+	add_child(deck_panel)
+	var dv := VBoxContainer.new()
+	deck_panel.add_child(dv)
+	var dt := Art.title("牌组", 30)
+	dv.add_child(dt)
 	deck_label = RichTextLabel.new()
-	deck_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	deck_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	deck_label.bbcode_enabled = true
-	deck_label.add_theme_font_size_override("normal_font_size", 17)
-	deck_label.add_theme_font_size_override("bold_font_size", 19)
-	row.add_child(deck_label)
+	deck_label.add_theme_font_size_override("normal_font_size", 15)
+	deck_label.add_theme_font_size_override("bold_font_size", 17)
+	deck_label.add_theme_constant_override("line_separation", 2)
+	dv.add_child(deck_label)
 
-	overlay = PanelContainer.new()
+	# 弹层：半透明黑底 + 居中面板
+	overlay = Control.new()
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.06, 0.06, 0.09, 0.98)
-	overlay.add_theme_stylebox_override("panel", style)
 	add_child(overlay)
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.05, 0.82)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
 	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	overlay.add_child(center)
+	overlay_panel = PanelContainer.new()
+	center.add_child(overlay_panel)
 	overlay_box = VBoxContainer.new()
 	overlay_box.add_theme_constant_override("separation", 14)
-	center.add_child(overlay_box)
+	overlay_panel.add_child(overlay_box)
 	overlay.visible = false
 
 
@@ -130,21 +161,23 @@ func _build_ui() -> void:
 
 func _node_pos(n: Dictionary) -> Vector2:
 	var floors: int = run.map.floors
-	var x: float = 30.0 + n.floor * (MAP_W - 60.0) / floors
-	var y: float = MAP_H / 2.0 if n.id == "boss" else 40.0 + n.x * (MAP_H - 80.0) / 4.0
+	var x: float = 34.0 + n.floor * (MAP_W - 80.0) / floors
+	var y: float = MAP_H / 2.0 if n.id == "boss" else 44.0 + n.x * (MAP_H - 88.0) / 4.0
 	return Vector2(x, y)
 
 
 func _refresh() -> void:
 	_save_record()
-	info_label.text = "生命 %d/%d　　牌组 %d 张　　已赢 %d 场　　%s" % [
-		run.hp, run.max_hp, run.deck.size(), run.battles_won,
+	hp_label.text = "%d/%d" % [run.hp, run.max_hp]
+	deck_count_label.text = str(run.deck.size())
+	info_label.text = "已赢 %d 场　·　%s" % [run.battles_won,
 		"还没出发" if run.current == "" else "第 %d 层" % (int(run.node(run.current).floor) + 1)]
 
 	for c in map_root.get_children():
 		if c != canvas:
 			c.queue_free()
 	var lines: Array = []
+	var rings: Array = []
 	var choices: Array = run.choices()
 	for id in run.map.nodes:
 		var n: Dictionary = run.map.nodes[id]
@@ -152,56 +185,50 @@ func _refresh() -> void:
 		for nid in n.next:
 			var walked: bool = run.visited.has(id) and run.visited.has(nid)
 			lines.append({ "a": p, "b": _node_pos(run.map.nodes[nid]), "walked": walked })
-		var b := Button.new()
-		var bsize := 56.0 if id == "boss" else 40.0
-		b.text = ICON[n.type]
+		var bsize := 104.0 if id == "boss" else 54.0
+		var b := TextureButton.new()
+		b.texture_normal = Art.tex("icons/" + ICON[n.type])
+		b.ignore_texture_size = true
+		b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 		b.size = Vector2(bsize, bsize)
 		b.position = p - b.size / 2.0
+		b.pivot_offset = b.size / 2.0
 		b.tooltip_text = RunState.TYPE_NAME[n.type]
-		var col: Color = COLOR[n.type]
-		var state := "locked"
 		if run.visited.has(id):
-			state = "visited"
-			b.text = "✓"
+			b.modulate = Color(0.55, 0.45, 0.4, 0.75)
 			b.disabled = true
+			rings.append({ "p": p, "r": bsize * 0.55, "kind": "visited" })
 		elif choices.has(id):
-			state = "open"
 			b.pressed.connect(_on_node.bind(id))
+			b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			rings.append({ "p": p, "r": bsize * 0.62, "kind": "open" })
+			var tw: Tween = b.create_tween().set_loops()
+			tw.tween_property(b, "scale", Vector2(1.16, 1.16), 0.55).set_trans(Tween.TRANS_SINE)
+			tw.tween_property(b, "scale", Vector2.ONE, 0.55).set_trans(Tween.TRANS_SINE)
 		else:
+			b.modulate = Color(0.72, 0.64, 0.56, 0.8)
 			b.disabled = true
-		_style_node(b, col, state)
 		map_root.add_child(b)
+	# 「你在这里」：小法师站在当前节点上
+	if run.current != "":
+		var me := Art.icon("chars/player", 64)
+		me.position = _node_pos(run.node(run.current)) - Vector2(32, 78)
+		map_root.add_child(me)
 	canvas.lines = lines
+	canvas.rings = rings
 	canvas.queue_redraw()
 
-	workshop_button.text = "编程台（背包 %d 个符文%s）" % [run.rune_bag.size(), "，这里可以拆" if run.can_unsocket() else ""]
+	workshop_button.text = "编程台（背包 %d%s）" % [run.rune_bag.size(), "，这里可以拆" if run.can_unsocket() else ""]
 	workshop_button.disabled = run.result != ""
-	var deck_lines: Array = ["[b]牌组[/b]"]
+	var deck_lines: Array = []
 	for d in run.deck:
 		var c = Card.from_dict(d)
-		deck_lines.append("%s（%s框 %d 费）　%s" % [c.display_name(data), data.frames[c.frame_id].name, int(data.frames[c.frame_id].cost), RP.program_text(data, c)])
+		var kind := Art.card_kind(data, c)
+		var kc: Color = { "attack": Color("ff8a72"), "block": Color("86c2ff"), "skill": Color("8ee07a"), "curse": Art.PURPLE }[kind]
+		var f: Dictionary = data.frames[c.frame_id]
+		deck_lines.append("[color=#%s]◆[/color] [b]%s[/b] [color=#a89c8a]%s框 · %d 费[/color]\n    %s" % [
+			kc.to_html(false), c.display_name(data), f.name, int(f.cost), Art.program_bbcode(data, c, RP.program_text(data, c))])
 	deck_label.text = "\n".join(deck_lines)
-
-
-## 节点画成圆形色块：可走的亮、走过的打勾、走不到的暗
-func _style_node(b: Button, col: Color, state: String) -> void:
-	var bg := col
-	match state:
-		"open": bg = col
-		"visited": bg = col.darkened(0.45)
-		"locked": bg = col.darkened(0.65)
-	for st in ["normal", "hover", "pressed", "disabled", "focus"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = bg.lightened(0.15) if st == "hover" else bg
-		sb.set_corner_radius_all(40)
-		if state == "open":
-			sb.border_color = Color.WHITE
-			sb.set_border_width_all(2)
-		b.add_theme_stylebox_override(st, sb)
-	var fc := Color(0.08, 0.08, 0.1) if state == "open" else Color(1, 1, 1, 0.55)
-	b.add_theme_color_override("font_color", fc)
-	b.add_theme_color_override("font_disabled_color", fc)
-	b.add_theme_color_override("font_hover_color", fc)
 
 
 func _on_node(id: String) -> void:
@@ -234,9 +261,9 @@ func _on_battle_finished(result: String, hp: int) -> void:
 	run.after_battle(result, hp, stats)
 	_refresh()
 	if run.result == "lose":
-		_show_end("倒下了……\n走到第 %d 层，赢了 %d 场" % [int(run.node(run.current).floor) + 1, run.battles_won])
+		_show_end("倒下了……", "走到第 %d 层，赢了 %d 场" % [int(run.node(run.current).floor) + 1, run.battles_won], false)
 	elif run.result == "win":
-		_show_end("通关！\n剩余生命 %d，牌组 %d 张" % [run.hp, run.deck.size()])
+		_show_end("通关！", "剩余生命 %d，牌组 %d 张" % [run.hp, run.deck.size()], true)
 	else:
 		var elite: bool = run.node(run.current).type == "elite"
 		_show_reward("精英战胜利：选一个高级符文或一个空卡框" if elite else "战斗胜利：选一个符文放进背包")
@@ -246,11 +273,9 @@ func _on_battle_finished(result: String, hp: int) -> void:
 
 func _clear_overlay(title: String) -> void:
 	for c in overlay_box.get_children():
+		overlay_box.remove_child(c)
 		c.queue_free()
-	var l := Label.new()
-	l.text = title
-	l.add_theme_font_size_override("font_size", 24)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var l := Art.title(title, 34)
 	overlay_box.add_child(l)
 	overlay.visible = true
 
@@ -260,44 +285,78 @@ func _hide_overlay() -> void:
 	_refresh()
 
 
+func _dim_hint(text: String) -> Label:
+	var hint := Art.label(text, 16, Art.DIM)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return hint
+
+
 func _show_reward(title: String) -> void:
 	_clear_overlay(title)
 	var gift = run.bonus_rune()
 	if gift != null:
 		run.rune_bag.append(gift)
-		var g := Label.new()
-		g.text = "另外获得：" + _rune_desc(gift)
-		g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var g := HBoxContainer.new()
+		g.alignment = BoxContainer.ALIGNMENT_CENTER
+		g.add_theme_constant_override("separation", 10)
+		g.add_child(Art.label("另外获得：", 17, Art.GOLD))
+		g.add_child(Art.rune_chip(data, gift, 40))
+		g.add_child(Art.label(_rune_desc(gift).replace("\n", "　"), 16))
 		overlay_box.add_child(g)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
+	row.add_theme_constant_override("separation", 18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	overlay_box.add_child(row)
 	for opt in run.reward_options():
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(260, 160)
-		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		b.text = ("符文\n" + _rune_desc(opt.rune)) if opt.type == "rune" else ("空卡框\n" + _frame_desc(opt.frame))
+		var b := Art.choice_button(Vector2(250, 250))
+		var v := VBoxContainer.new()
+		v.set_anchors_preset(Control.PRESET_FULL_RECT)
+		v.offset_left = 16
+		v.offset_right = -16
+		v.offset_top = 16
+		v.offset_bottom = -12
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_theme_constant_override("separation", 6)
+		b.add_child(v)
+		var icon_holder := CenterContainer.new()
+		icon_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(icon_holder)
+		var desc := ""
+		if opt.type == "rune":
+			icon_holder.add_child(Art.rune_chip(data, opt.rune, 84))
+			desc = _rune_desc(opt.rune)
+		else:
+			icon_holder.add_child(Art.icon("ui/frame_card", 96))
+			desc = "空卡框\n" + _frame_desc(opt.frame)
+		var lines := desc.split("\n", true, 1)
+		var head := Art.label(lines[0], 18, Art.GOLD, Art.font_bold(), 4)
+		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		head.custom_minimum_size.x = 218
+		v.add_child(head)
+		if lines.size() > 1:
+			var body := Art.label(lines[1], 15)
+			body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			body.custom_minimum_size.x = 218
+			v.add_child(body)
 		b.pressed.connect(func():
 			run.take(opt)
 			_hide_overlay())
 		row.add_child(b)
-	var hint := Label.new()
-	hint.text = "拿到的符文进背包，随时点右上角「编程台」镶到卡上。"
-	hint.modulate = Color(1, 1, 1, 0.6)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	overlay_box.add_child(hint)
+	overlay_box.add_child(_dim_hint("拿到的符文进背包，随时点右上角「编程台」镶到卡上。"))
 	var skip := Button.new()
 	skip.text = "跳过"
+	skip.custom_minimum_size = Vector2(140, 0)
+	skip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	skip.pressed.connect(_hide_overlay)
 	overlay_box.add_child(skip)
 
 
 func _rune_desc(r: Dictionary) -> String:
 	var d: Dictionary = data.runes[r.id]
-	var cat := { "trigger": "触发", "flow": "流向", "modifier": "修饰", "effect": "效果" }
 	var text: String = String(d.get("text", "")).replace("X", str(data.rune_value(r)))
-	return "%s（%s）　负荷 %d\n%s" % [data.rune_label(r), cat[d.cat], data.rune_load(r), text]
+	return "%s（%s）　负荷 %d\n%s" % [data.rune_label(r), Art.CAT_NAME[d.cat], data.rune_load(r), text]
 
 
 func _frame_desc(fid: String) -> String:
@@ -308,24 +367,38 @@ func _frame_desc(fid: String) -> String:
 # ---------------------------------------------------------------- 编程台
 
 func _show_workshop() -> void:
-	_clear_overlay("编程台：把背包里的符文镶进卡里，调整顺序")
+	_clear_overlay("编程台")
+	overlay_box.add_child(_dim_hint("把背包里的符文镶进卡里，调整顺序。符文从左到右执行，就像一小段程序。"))
 	ws_card = clampi(ws_card, 0, run.deck.size() - 1)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 18)
 	overlay_box.add_child(row)
 
 	# 左：牌组
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(330, 470)
+	scroll.custom_minimum_size = Vector2(300, 470)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	row.add_child(scroll)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 4)
 	scroll.add_child(list)
 	for i in run.deck.size():
 		var c = Card.from_dict(run.deck[i])
-		var b := Button.new()
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.text = "%s%s　%d/%d 槽\n%s" % ["▶ " if i == ws_card else "", c.display_name(data), c.runes.size(), int(data.frames[c.frame_id].slots), RP.program_text(data, c)]
+		var b := Art.row_button(Vector2(284, 58), i == ws_card)
+		var rt := RichTextLabel.new()
+		rt.bbcode_enabled = true
+		rt.scroll_active = false
+		rt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rt.set_anchors_preset(Control.PRESET_FULL_RECT)
+		rt.offset_left = 12
+		rt.offset_top = 5
+		rt.offset_right = -10
+		rt.add_theme_font_size_override("normal_font_size", 14)
+		rt.add_theme_font_size_override("bold_font_size", 16)
+		rt.text = "[b]%s[/b]  [color=#a89c8a]%d/%d 槽[/color]\n%s" % [c.display_name(data), c.runes.size(), int(data.frames[c.frame_id].slots),
+			Art.program_bbcode(data, c, RP.program_text(data, c))]
+		b.add_child(rt)
 		var idx: int = i
 		b.pressed.connect(func():
 			ws_card = idx
@@ -333,36 +406,59 @@ func _show_workshop() -> void:
 			_show_workshop())
 		list.add_child(b)
 
-	# 中：选中卡的格子 + 背包
+	# 中：选中的卡 + 格子 + 背包
 	var mid := VBoxContainer.new()
-	mid.custom_minimum_size = Vector2(430, 0)
+	mid.custom_minimum_size = Vector2(470, 0)
 	mid.add_theme_constant_override("separation", 10)
 	row.add_child(mid)
 	var card: Dictionary = run.deck[ws_card]
+	var c2 = Card.from_dict(card)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 16)
+	mid.add_child(top)
+	var cv = CardView.new()
+	cv.setup(data, c2)
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(cv)
+	var right := VBoxContainer.new()
+	right.add_theme_constant_override("separation", 10)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(right)
+	right.add_child(Art.label("符文槽（点一个选中）", 16, Art.DIM))
 	var slots: int = int(data.frames[card.frame].slots)
-	var slot_row := HBoxContainer.new()
-	mid.add_child(slot_row)
+	var slot_row := HFlowContainer.new()
+	slot_row.add_theme_constant_override("h_separation", 4)
+	right.add_child(slot_row)
 	for k in slots:
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(66, 54)
+		b.custom_minimum_size = Vector2(60, 60)
+		b.flat = true
 		if k < card.runes.size():
-			b.text = data.rune_label(card.runes[k])
+			var chip := Art.rune_chip(data, card.runes[k], 54)
+			chip.position = Vector2(3, 3)
+			b.add_child(chip)
 			b.tooltip_text = _rune_desc(card.runes[k])
 			if k == ws_slot:
-				b.modulate = Color(1.0, 0.85, 0.5)
+				var ring := Art.icon("icons/target", 60)
+				b.add_child(ring)
 			var kk: int = k
 			b.pressed.connect(func():
 				ws_slot = -1 if ws_slot == kk else kk
 				_show_workshop())
 		else:
-			b.text = "空"
+			var sk := Art.icon("ui/socket", 54)
+			sk.position = Vector2(3, 3)
+			b.add_child(sk)
 			b.disabled = true
+			b.tooltip_text = "空槽"
 		slot_row.add_child(b)
 	var ops := HBoxContainer.new()
-	mid.add_child(ops)
+	ops.add_theme_constant_override("separation", 6)
+	right.add_child(ops)
 	for spec in [["◀ 前移", -1], ["后移 ▶", 1]]:
 		var b := Button.new()
 		b.text = spec[0]
+		b.add_theme_font_size_override("font_size", 15)
 		b.disabled = ws_slot < 0
 		var delta: int = spec[1]
 		b.pressed.connect(func():
@@ -373,30 +469,43 @@ func _show_workshop() -> void:
 	var un := Button.new()
 	var can_un: bool = run.can_unsocket()
 	un.text = "拆下放回背包" if can_un else "拆下（休息/宝箱才能）"
+	un.add_theme_font_size_override("font_size", 15)
 	un.disabled = ws_slot < 0 or not can_un
 	un.pressed.connect(func():
 		run.unsocket(ws_card, ws_slot)
 		ws_slot = -1
 		_show_workshop())
-	ops.add_child(un)
-	var tip := Label.new()
-	tip.text = "点背包里的符文镶进去：选中了格子就插在它前面，否则放到最后。镶进去的符文只有在休息或宝箱节点才能拆下来。"
+	right.add_child(un)
+	var tip := Art.label("点背包里的符文镶进去：选中了格子就插在它前面，否则放到最后。镶进去的符文只有在休息或宝箱节点才能拆下来。", 14, Art.DIM)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tip.modulate = Color(1, 1, 1, 0.6)
-	mid.add_child(tip)
-	var bag_label := Label.new()
-	bag_label.text = "背包（%d）%s" % [run.rune_bag.size(), "　这张卡没有空槽了" if run.free_slots(ws_card) <= 0 else ""]
-	mid.add_child(bag_label)
+	tip.custom_minimum_size.x = 270
+	right.add_child(tip)
+
+	var no_room: bool = run.free_slots(ws_card) <= 0
+	mid.add_child(Art.label("背包（%d）%s" % [run.rune_bag.size(), "　这张卡没有空槽了" if no_room else ""], 17, Art.GOLD, Art.font_bold()))
+	var bag_scroll := ScrollContainer.new()
+	bag_scroll.custom_minimum_size = Vector2(470, 150)
+	bag_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	mid.add_child(bag_scroll)
 	var bag := GridContainer.new()
-	bag.columns = 3
-	mid.add_child(bag)
+	bag.columns = 7
+	bag.add_theme_constant_override("h_separation", 4)
+	bag.add_theme_constant_override("v_separation", 4)
+	bag_scroll.add_child(bag)
+	if run.rune_bag.is_empty():
+		bag.add_child(Art.label("（空）打赢战斗会得到符文", 15, Art.DIM))
 	for i in run.rune_bag.size():
 		var r: Dictionary = run.rune_bag[i]
 		var b := Button.new()
-		b.text = data.rune_label(r)
+		b.flat = true
+		b.custom_minimum_size = Vector2(62, 62)
+		var chip := Art.rune_chip(data, r, 56)
+		chip.position = Vector2(3, 3)
+		b.add_child(chip)
 		b.tooltip_text = _rune_desc(r)
-		b.custom_minimum_size = Vector2(130, 34)
-		b.disabled = run.free_slots(ws_card) <= 0
+		b.disabled = no_room
+		if no_room:
+			b.modulate = Color(0.6, 0.6, 0.65)
 		var bi: int = i
 		b.pressed.connect(func():
 			run.socket(ws_card, bi, ws_slot)
@@ -405,85 +514,129 @@ func _show_workshop() -> void:
 		bag.add_child(b)
 
 	# 右：实时预览
-	var preview := Label.new()
-	preview.custom_minimum_size = Vector2(330, 0)
-	preview.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var c2 = Card.from_dict(card)
+	var pv := PanelContainer.new()
+	pv.add_theme_stylebox_override("panel", Art.box("ui/tooltip", 14, Vector4(14, 12, 14, 12)))
+	pv.custom_minimum_size = Vector2(300, 0)
+	row.add_child(pv)
+	var preview := RichTextLabel.new()
+	preview.bbcode_enabled = true
+	preview.add_theme_font_size_override("normal_font_size", 15)
 	var desc := RP.preview_text(data, c2)
 	if ws_slot >= 0:
 		desc += "\n\n选中：" + _rune_desc(card.runes[ws_slot])
-	preview.text = desc
-	row.add_child(preview)
+	var dl := desc.split("\n")
+	dl[0] = "[b][color=#ffcf5a]%s[/color][/b]" % dl[0]
+	preview.text = "\n".join(dl)
+	pv.add_child(preview)
 
 	var done := Button.new()
 	done.text = "完成"
+	done.custom_minimum_size = Vector2(160, 0)
+	done.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	done.pressed.connect(_hide_overlay)
 	overlay_box.add_child(done)
 
 
 func _show_rest() -> void:
-	_clear_overlay("休息：三选一（之后还可以打开编程台拆符文）")
+	_clear_overlay("篝火")
+	overlay_box.add_child(_dim_hint("三选一（之后还可以打开编程台拆符文）"))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	overlay_box.add_child(row)
+
+	# 1. 回血
+	var heal_box := _rest_column(row, "rest_heal", "休息")
+	var amount: int = min(run.max_hp - run.hp, int(run.max_hp * int(data.run.rest.heal_percent) / 100.0))
 	var heal := Button.new()
-	heal.text = "休息：回复 %d 生命（最大生命的 %d%%）" % [min(run.max_hp - run.hp, int(run.max_hp * int(data.run.rest.heal_percent) / 100.0)), int(data.run.rest.heal_percent)]
+	heal.text = "回复 %d 生命" % amount
+	heal.add_theme_font_size_override("font_size", 20)
 	heal.pressed.connect(func():
 		run.rest_heal()
 		_hide_overlay())
-	overlay_box.add_child(heal)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 24)
-	overlay_box.add_child(row)
+	heal_box.add_child(heal)
+	heal_box.add_child(_dim_hint("最大生命的 %d%%" % int(data.run.rest.heal_percent)))
 
-	var up_box := VBoxContainer.new()
-	up_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(up_box)
-	var hint := Label.new()
-	hint.text = "强化一张卡（它的每个符文 +1 级）："
-	up_box.add_child(hint)
+	# 2. 强化
+	var up_box := _rest_column(row, "rest_upgrade", "强化一张卡")
+	up_box.add_child(_dim_hint("它的每个符文 +1 级"))
+	var up_list := _rest_list(up_box)
 	for i in run.upgrade_candidates():
 		var c = Card.from_dict(run.deck[i])
-		var b := Button.new()
-		b.text = "强化 %s　%s" % [c.display_name(data), RP.program_text(data, c)]
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var b := _rest_card_button(c)
 		var idx: int = i
 		b.pressed.connect(func():
 			run.upgrade_card(idx)
 			_hide_overlay())
-		up_box.add_child(b)
+		up_list.add_child(b)
 
+	# 3. 烧卡
 	if bool(data.run.rest.get("remove_card", false)):
-		var rm_box := VBoxContainer.new()
-		rm_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(rm_box)
-		var h2 := Label.new()
-		h2.text = "烧掉一张卡（卡上的符文退回背包）：" if run.can_remove_card() else "牌组只剩 %d 张，不能再烧" % run.deck.size()
-		rm_box.add_child(h2)
-		var scroll := ScrollContainer.new()
-		scroll.custom_minimum_size = Vector2(0, 380)
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		rm_box.add_child(scroll)
-		var list := VBoxContainer.new()
-		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		scroll.add_child(list)
+		var rm_box := _rest_column(row, "rest_burn", "烧掉一张卡")
+		rm_box.add_child(_dim_hint("卡上的符文退回背包" if run.can_remove_card() else "牌组只剩 %d 张，不能再烧" % run.deck.size()))
+		var rm_list := _rest_list(rm_box)
 		for i in run.deck.size():
 			var c = Card.from_dict(run.deck[i])
-			var b := Button.new()
-			var prog := RP.program_text(data, c)
-			b.text = "烧掉 %s　%s" % [c.display_name(data), prog]
+			var b := _rest_card_button(c)
 			b.tooltip_text = "%s框 · %d 槽" % [data.frames[c.frame_id].name, int(data.frames[c.frame_id].slots)]
-			b.clip_text = true
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			b.disabled = not run.can_remove_card()
 			var idx: int = i
 			b.pressed.connect(func():
 				run.remove_card(idx)
 				_hide_overlay())
-			list.add_child(b)
+			rm_list.add_child(b)
 
 
-func _show_end(text: String) -> void:
-	_clear_overlay(text)
+func _rest_column(row: HBoxContainer, icon_name: String, title: String) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Art.box("ui/panel_dark", 24, Vector4(16, 14, 16, 14)))
+	p.custom_minimum_size = Vector2(340, 480)
+	row.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	var ic := CenterContainer.new()
+	ic.add_child(Art.icon("icons/" + icon_name, 96))
+	v.add_child(ic)
+	v.add_child(Art.title(title, 28, Art.TEXT))
+	return v
+
+
+func _rest_list(parent: VBoxContainer) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	parent.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 4)
+	scroll.add_child(list)
+	return list
+
+
+func _rest_card_button(c) -> Button:
+	var b := Art.row_button(Vector2(0, 40))
+	b.text = "%s　%s" % [c.display_name(data), RP.program_text(data, c)]
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.clip_text = true
+	b.add_theme_font_size_override("font_size", 15)
+	return b
+
+
+func _show_end(title: String, text: String, win: bool) -> void:
+	_clear_overlay(title)
+	var head: Label = overlay_box.get_child(0)
+	head.add_theme_font_size_override("font_size", 56)
+	head.add_theme_color_override("font_color", Art.GOLD if win else Color("c8b8d8"))
+	var ic := CenterContainer.new()
+	ic.add_child(Art.icon("chars/player" if win else "icons/intent_curse", 160))
+	overlay_box.add_child(ic)
+	var l := Art.label(text, 20)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	overlay_box.add_child(l)
 	var again := Button.new()
 	again.text = "再开一局"
+	again.custom_minimum_size = Vector2(200, 0)
+	again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	again.pressed.connect(_new_run)
 	overlay_box.add_child(again)
 
@@ -521,12 +674,11 @@ func _mark_tutorial_seen() -> void:
 func _show_tutorial(page: int) -> void:
 	var pages: Array = data.tutorial.pages
 	var p: Dictionary = pages[page]
-	_clear_overlay("%s（%d/%d）" % [p.title, page + 1, pages.size()])
-	var body := Label.new()
-	body.text = p.body
+	_clear_overlay(p.title)
+	overlay_box.add_child(_dim_hint("%d / %d" % [page + 1, pages.size()]))
+	var body := Art.label(p.body, 20)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.custom_minimum_size = Vector2(760, 0)
-	body.add_theme_font_size_override("font_size", 20)
 	overlay_box.add_child(body)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
