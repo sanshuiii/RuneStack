@@ -37,6 +37,12 @@ var card_views: Array = []
 var hovered_card := -1
 var _prev := {}          # 上一次刷新时的生命和格挡，用来算「掉了多少血」做飘字
 var _last_turn := 0
+var _prev_hand: Array = []      # 上一次刷新时手里的卡（对象），用来判断哪些是新抽到的
+var _draw_delay := 0.0         # 回合结束后，等弃牌动画飞完再发新牌
+var _prev_energy := -1
+var _hand_key_prev: Array = []
+var _finished_sent := false
+var _prev_backlash := 0
 
 # 界面元素
 var top_label: Label
@@ -62,6 +68,9 @@ var result_title: Label
 var result_banner: TextureRect
 var again_button: Button
 var turn_banner: Control
+var turn_banner_bg: TextureRect
+var energy_orb: Control
+var pile_viewer: Control
 
 
 func _ready() -> void:
@@ -89,6 +98,12 @@ func _new_battle() -> void:
 	log_label.clear()
 	target_index = 0
 	_last_turn = 0
+	_prev_hand = []
+	_hand_key_prev = []
+	_finished_sent = false
+	_prev_energy = -1
+	_prev_backlash = 0
+	_draw_delay = 0.35
 	battle.logged.connect(_on_logged)
 	battle.setup(data, encounter_id, run_args.get("deck", []), -1, run_args.get("hp", -1))
 	_build_fighters()
@@ -139,6 +154,7 @@ func _build_ui() -> void:
 	top_row.add_child(pick_label)
 	encounter_pick = OptionButton.new()
 	encounter_pick.add_theme_font_size_override("font_size", 15)
+	encounter_pick.focus_mode = Control.FOCUS_NONE
 	var ids: Array = data.encounter_ids()
 	for i in ids.size():
 		var enc: Dictionary = data.enemies.encounters[ids[i]]
@@ -152,6 +168,8 @@ func _build_ui() -> void:
 	top_row.add_child(encounter_pick)
 	var log_btn := Button.new()
 	log_btn.text = "战斗记录"
+	log_btn.focus_mode = Control.FOCUS_NONE
+	log_btn.tooltip_text = "快捷键：空格 结束回合　1~9 打出第几张卡　Tab 换目标　Esc 关闭窗口"
 	log_btn.add_theme_font_size_override("font_size", 15)
 	log_btn.pressed.connect(func(): log_panel.visible = not log_panel.visible)
 	top_row.add_child(log_btn)
@@ -184,9 +202,10 @@ func _build_ui() -> void:
 	add_child(channel_label)
 
 	# 左下：能量宝珠
-	var orb := Art.icon("icons/energy", 112, "能量：打出卡牌要花的费用。每回合开始回满。")
-	orb.position = Vector2(26, 560)
-	add_child(orb)
+	energy_orb = Art.icon("icons/energy", 112, "能量：打出卡牌要花的费用。每回合开始回满。")
+	energy_orb.position = Vector2(26, 560)
+	energy_orb.pivot_offset = Vector2(56, 56)
+	add_child(energy_orb)
 	energy_label = Art.num_label("", 36, Color.WHITE, 10)
 	energy_label.position = Vector2(26, 558)
 	energy_label.size = Vector2(112, 112)
@@ -231,6 +250,8 @@ func _build_ui() -> void:
 	end_turn_button.stretch_mode = TextureButton.STRETCH_SCALE
 	end_turn_button.position = Vector2(1084, 556)
 	end_turn_button.size = Vector2(180, 72)
+	end_turn_button.focus_mode = Control.FOCUS_NONE
+	end_turn_button.tooltip_text = "快捷键：空格"
 	end_turn_button.pressed.connect(_on_end_turn)
 	add_child(end_turn_button)
 	end_turn_text = Art.label("结束回合", 26, Color.WHITE, Art.font_title(), 7)
@@ -274,11 +295,11 @@ func _build_ui() -> void:
 	turn_banner.visible = false
 	turn_banner.z_index = 300
 	add_child(turn_banner)
-	var tb := TextureRect.new()
-	tb.texture = Art.tex("ui/banner_blue")
-	tb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tb.size = turn_banner.size
-	turn_banner.add_child(tb)
+	turn_banner_bg = TextureRect.new()
+	turn_banner_bg.texture = Art.tex("ui/banner_blue")
+	turn_banner_bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	turn_banner_bg.size = turn_banner.size
+	turn_banner.add_child(turn_banner_bg)
 	var tl := Art.title("", 46, Color.WHITE)
 	tl.name = "Text"
 	tl.size = Vector2(600, 112)
@@ -311,20 +332,32 @@ func _build_ui() -> void:
 	again_button.add_theme_font_size_override("font_size", 24)
 	again_button.position = Vector2(540, 380)
 	again_button.size = Vector2(200, 60)
+	again_button.focus_mode = Control.FOCUS_NONE
 	again_button.pressed.connect(func():
 		if run_mode:
-			finished.emit(battle.result, battle.player.hp)
+			if not _finished_sent:
+				_finished_sent = true
+				finished.emit(battle.result, battle.player.hp)
 		else:
 			_new_battle())
 	result_layer.add_child(again_button)
+	var again_hint := Art.label("（空格）", 14, Art.DIM)
+	again_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	again_hint.position = Vector2(540, 444)
+	again_hint.size = Vector2(200, 20)
+	result_layer.add_child(again_hint)
 
 
 func _pile(icon_name: String, pos: Vector2, tip: String) -> Label:
 	var box := Control.new()
 	box.position = pos
 	box.size = Vector2(60, 60)
-	box.tooltip_text = tip
-	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.tooltip_text = tip + "\n（点击查看）"
+	box.mouse_filter = Control.MOUSE_FILTER_STOP
+	box.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	box.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_show_pile(icon_name))
 	add_child(box)
 	box.add_child(Art.icon("icons/" + icon_name, 60))
 	var badge := Art.num_label("", 20, Color.WHITE, 6)
@@ -377,6 +410,14 @@ func _refresh() -> void:
 	var enc: Dictionary = data.enemies.encounters[encounter_id] if data.enemies.encounters.has(encounter_id) else {}
 	top_label.text = "第 %d 回合　%s" % [battle.turn, enc.get("name", "")]
 	energy_label.text = "%d/%d" % [battle.energy, int(data.config.energy_per_turn)]
+	if _prev_energy >= 0 and battle.energy != _prev_energy:
+		_pulse(energy_orb, 1.15 if battle.energy > _prev_energy else 0.9)
+	_prev_energy = battle.energy
+	if battle.backlash_count > _prev_backlash:
+		_prev_backlash = battle.backlash_count
+		_show_turn_banner("反噬！", "ui/banner_red")
+		_shake(14.0)
+		_pulse(load_box, 1.2)
 	var threshold := int(data.config.load_threshold)
 	var ratio := clampf(float(battle.load_meter) / threshold, 0.0, 1.0)
 	load_bar_fill.size.x = 164 * ratio
@@ -410,13 +451,31 @@ func _mods_text(title: String, mods: Array) -> String:
 	return "[color=#c8bfae]%s[/color] %s" % [title, "、".join(names)]
 
 
+func _hand_key() -> Array:
+	var key: Array = []
+	for c in battle.hand:
+		key.append([c, c.sealed, c.runes.size()])
+	return key
+
+
 func _refresh_hand() -> void:
+	# 手牌没变（同样的卡、同样的顺序）就只更新「能不能出」，不重建：
+	# 正在飞的发牌动画不会被打断，鼠标悬停也不会闪一下
+	var key := _hand_key()
+	if key == _hand_key_prev and card_views.size() == battle.hand.size():
+		for i in card_views.size():
+			card_views[i].set_playable(battle.can_play(i))
+		if hovered_card >= 0 and hovered_card < battle.hand.size():
+			preview_label.text = _preview_bbcode(RuneProgram.preview_text(data, battle.hand[hovered_card], battle))
+		return
+	_hand_key_prev = key
 	for c in card_views:
 		c.queue_free()
 	card_views.clear()
 	hovered_card = -1
 	preview_panel.visible = false
 	var n: int = battle.hand.size()
+	var fresh: Array = []
 	for i in n:
 		var cv = CardView.new()
 		cv.setup(data, battle.hand[i])
@@ -426,7 +485,27 @@ func _refresh_hand() -> void:
 		cv.clicked.connect(func(): _on_card_clicked(idx))
 		hand_layer.add_child(cv)
 		card_views.append(cv)
+		if not _prev_hand.has(battle.hand[i]):
+			fresh.append(cv)
+	_prev_hand = battle.hand.duplicate()
 	_layout_hand(false)
+	# 新抽到的牌从左下抽牌堆一张张飞进手里（发牌感）
+	var k := 0
+	for cv in fresh:
+		var to_pos: Vector2 = cv.position
+		var to_rot: float = cv.rotation
+		cv.position = pile_box["draw_pile"].position + Vector2(-60, -180)
+		cv.rotation = -0.6
+		cv.scale = Vector2(0.25, 0.25)
+		cv.modulate.a = 0.0
+		var tw: Tween = cv.create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		var d := _draw_delay + k * 0.08
+		tw.tween_property(cv, "position", to_pos, 0.32).set_delay(d)
+		tw.tween_property(cv, "rotation", to_rot, 0.32).set_delay(d)
+		tw.tween_property(cv, "scale", Vector2.ONE, 0.32).set_delay(d)
+		tw.tween_property(cv, "modulate:a", 1.0, 0.12).set_delay(d)
+		k += 1
+	_draw_delay = 0.0
 
 
 ## 扇形手牌：中间高两边低，每张转一点角度；悬停的那张放大抬起，左右的让开
@@ -502,11 +581,24 @@ func _debug_hover(i: int) -> void:
 
 
 func _on_card_clicked(idx: int) -> void:
-	if idx >= card_views.size() or not battle.can_play(idx):
+	if idx >= card_views.size() or battle.result != "":
 		return
 	var cv = card_views[idx]
+	if not battle.can_play(idx):
+		# 不能出也要有反馈：卡抖一下，说清楚为什么
+		cv.shake()
+		var why := "被封印" if battle.hand[idx].sealed else "能量不足"
+		_float_text(why, cv.position + Vector2(CardView.W / 2, -10), Art.PURPLE if why == "被封印" else Color("ff8a5a"), 26)
+		if why == "能量不足":
+			_pulse(energy_orb, 0.85)
+			var tw: Tween = energy_label.create_tween()
+			energy_label.add_theme_color_override("font_color", Color("ff5a4a"))
+			tw.tween_interval(0.35)
+			tw.tween_callback(func(): energy_label.add_theme_color_override("font_color", Color.WHITE))
+		return
 	var ghost_pos: Vector2 = cv.position
 	var card = battle.hand[idx]
+	_prev_hand.erase(card)
 	if battle.play_card(idx, target_index):
 		_card_ghost(card, ghost_pos)
 
@@ -534,10 +626,38 @@ func _on_end_turn() -> void:
 		var e = battle.enemies[i]
 		if e.is_alive() and e.current_intent().get("type", "") == "attack":
 			attackers.append(i)
+	var old_hand: Array = battle.hand.duplicate()
+	var old_pos: Array = []
+	for cv in card_views:
+		old_pos.append(cv.position)
+	preview_panel.visible = false
+	_draw_delay = 0.4
 	battle.end_turn()
-	for i in attackers:
+	# 没留下的手牌飞进右下弃牌堆
+	var flew := 0
+	for i in old_hand.size():
+		if battle.hand.has(old_hand[i]) or i >= old_pos.size():
+			continue
+		var g = CardView.new()
+		g.setup(data, old_hand[i])
+		g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		g.position = old_pos[i]
+		fx_layer.add_child(g)
+		var tw: Tween = g.create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		var d := flew * 0.04
+		tw.tween_property(g, "position", pile_box["discard_pile"].position + Vector2(-60, -190), 0.3).set_delay(d)
+		tw.tween_property(g, "scale", Vector2(0.2, 0.2), 0.3).set_delay(d)
+		tw.tween_property(g, "rotation", 0.8, 0.3).set_delay(d)
+		tw.chain().tween_callback(g.queue_free)
+		flew += 1
+	# 敌人一个接一个扑过来，比同时动更容易看清是谁打的
+	for j in attackers.size():
+		var i: int = attackers[j]
 		if i < enemy_views.size():
-			enemy_views[i].lunge(-1.0)
+			var v = enemy_views[i]
+			get_tree().create_timer(j * 0.18).timeout.connect(func():
+				if is_instance_valid(v):
+					v.lunge(-1.0))
 
 
 # ---------------------------------------------------------------- 打击感：飘字、受击、横幅
@@ -600,8 +720,9 @@ func _shake(strength: float) -> void:
 	tw.tween_property(stage, "position", Vector2.ZERO, 0.05)
 
 
-func _show_turn_banner(text: String) -> void:
+func _show_turn_banner(text: String, bg := "ui/banner_blue") -> void:
 	(turn_banner.get_node("Text") as Label).text = text
+	turn_banner_bg.texture = Art.tex(bg)
 	turn_banner.visible = true
 	turn_banner.modulate.a = 0.0
 	turn_banner.scale = Vector2(0.9, 0.9)
@@ -627,3 +748,135 @@ func _show_result() -> void:
 
 func _on_logged(text: String) -> void:
 	log_label.append_text(text + "\n")
+
+
+## 数字变了就让它所在的图标「跳」一下，提醒玩家看这里
+func _pulse(node: Control, peak: float) -> void:
+	if node == null:
+		return
+	node.pivot_offset = node.size / 2
+	var tw: Tween = node.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(node, "scale", Vector2(peak, peak), 0.08)
+	tw.tween_property(node, "scale", Vector2.ONE, 0.2)
+
+
+# ---------------------------------------------------------------- 查看牌堆
+
+## 点牌堆图标：把里面的牌摊开看。抽牌堆按名字排序，不泄露抽牌顺序。
+func _show_pile(which: String) -> void:
+	if battle == null:
+		return
+	_close_pile()
+	var cards: Array
+	var title_text: String
+	match which:
+		"draw_pile":
+			cards = battle.draw_pile.duplicate()
+			cards.sort_custom(func(a, b): return a.display_name(data) < b.display_name(data))
+			title_text = "抽牌堆（按名字排序，不是抽牌顺序）"
+		"discard_pile":
+			cards = battle.discard_pile.duplicate()
+			title_text = "弃牌堆"
+		_:
+			cards = battle.exhaust_pile.duplicate()
+			title_text = "烧毁区"
+	pile_viewer = Control.new()
+	pile_viewer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pile_viewer.z_index = 350
+	add_child(pile_viewer)
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.05, 0.88)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			_close_pile())
+	pile_viewer.add_child(dim)
+	var t := Art.title("%s · %d 张" % [title_text, cards.size()], 34, Art.GOLD)
+	t.position = Vector2(0, 26)
+	t.size = Vector2(1280, 50)
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pile_viewer.add_child(t)
+	var scroll := ScrollContainer.new()
+	scroll.position = Vector2(100, 90)
+	scroll.size = Vector2(1080, 560)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	pile_viewer.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 7
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 14)
+	scroll.add_child(grid)
+	const S := 0.8
+	for c in cards:
+		var holder := Control.new()
+		holder.custom_minimum_size = Vector2(CardView.W * S, CardView.H * S)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var cv = CardView.new()
+		cv.setup(data, c)
+		cv.mouse_filter = Control.MOUSE_FILTER_PASS
+		cv.pivot_offset = Vector2.ZERO
+		cv.scale = Vector2(S, S)
+		holder.add_child(cv)
+		grid.add_child(holder)
+	if cards.is_empty():
+		var e := Art.label("（空）", 22, Art.DIM)
+		e.position = Vector2(0, 320)
+		e.size = Vector2(1280, 40)
+		e.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		e.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pile_viewer.add_child(e)
+	var close := Art.label("点任意空白处或按 Esc 关闭", 16, Art.DIM)
+	close.position = Vector2(0, 670)
+	close.size = Vector2(1280, 30)
+	close.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	close.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pile_viewer.add_child(close)
+	pile_viewer.modulate.a = 0.0
+	pile_viewer.create_tween().tween_property(pile_viewer, "modulate:a", 1.0, 0.15)
+
+
+func _close_pile() -> void:
+	if pile_viewer != null and is_instance_valid(pile_viewer):
+		pile_viewer.queue_free()
+	pile_viewer = null
+
+
+# ---------------------------------------------------------------- 快捷键
+
+## 空格 结束回合 / 结果界面继续，1~9 打出对应的手牌，Tab 换目标，Esc 关窗口
+## 用 _input 而不是 _unhandled_input：Tab 默认会被界面拿去切换按钮焦点
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed or event.echo or battle == null:
+		return
+	var key: int = event.keycode
+	if key == KEY_ESCAPE:
+		if pile_viewer != null:
+			_close_pile()
+		elif log_panel.visible:
+			log_panel.visible = false
+		else:
+			return
+	elif pile_viewer != null:
+		return
+	elif key == KEY_SPACE or key == KEY_ENTER or key == KEY_KP_ENTER:
+		if result_layer.visible:
+			again_button.pressed.emit()
+		elif battle.result == "":
+			_on_end_turn()
+		else:
+			return
+	elif key >= KEY_1 and key <= KEY_9:
+		var i: int = key - KEY_1
+		if i < card_views.size():
+			_on_card_clicked(i)
+	elif key == KEY_TAB:
+		var n: int = battle.enemies.size()
+		for step in range(1, n + 1):
+			var j: int = (target_index + step) % n
+			if battle.enemies[j].is_alive():
+				target_index = j
+				break
+		_refresh()
+	else:
+		return
+	get_viewport().set_input_as_handled()

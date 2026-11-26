@@ -297,6 +297,46 @@ def rest_burn():
     return s
 
 
+def coin(s, cx, cy, r):
+    """金币：外圈深金、内圈亮金，中间刻一个菱形符文。"""
+    s.shape(circle(cx, cy, r), "#c9822a", s=r * 0.22, h=r * 0.09, lw=max(4, r * 0.12))
+    s.shape(circle(cx, cy, r * 0.72), "#f2c45a", s=r * 0.16, h=r * 0.07, lw=max(3, r * 0.08))
+    k = r * 0.34
+    s.flat(f"M{cx},{cy - k} L{cx + k * 0.75},{cy} L{cx},{cy + k} L{cx - k * 0.75},{cy} Z", "#b86e1e", lw=max(2, r * 0.06))
+
+def icon_gold():
+    s = I(15)
+    s.glow(circle(64, 64, 46), GOLD, 0.35)
+    coin(s, 64, 64, 44)
+    s.flat(circle(48, 46, 7), "#fff2c0", outline=False, opacity=0.75)
+    return s
+
+def node_shop():
+    s = N(39)
+    s.glow(circle(80, 84, 58), GOLD, 0.35)
+    # 钱袋：鼓鼓的布袋 + 扎口绳
+    s.shape(smooth([(80, 50), (118, 74), (132, 116), (112, 140), (48, 140), (28, 116), (42, 74)]), "#9a6a3e", s=12, h=4, lw=6)
+    s.shape(smooth([(60, 52), (66, 30), (80, 38), (94, 30), (100, 52), (80, 58)]), "#b07c48", s=6, h=2, lw=5)
+    s.line("M58,56 Q80,64 102,56", OUTLINE, 9)
+    s.line("M58,56 Q80,64 102,56", "#d8443a", 4)
+    coin(s, 108, 118, 22)
+    coin(s, 54, 124, 17)
+    return s
+
+def node_event():
+    s = N(40)
+    s.glow(circle(80, 80, 58), "#8e52c0", 0.55)
+    s.shape(circle(80, 80, 50), "#3e3058", s=12, h=4, lw=6)
+    q = "M60,66 Q60,40 80,40 Q102,40 100,62 Q98,76 80,82 L80,96"
+    s.line(q, OUTLINE, 20)
+    s.line(q, "#d9c6ff", 10)
+    s.flat(circle(80, 116, 9), "#d9c6ff", lw=5)
+    for (x, y, r) in [(38, 44, 5), (124, 54, 4), (118, 120, 5)]:
+        s.glow(circle(x, y, r + 3), CYAN, 0.9, big=False)
+        s.flat(circle(x, y, r), "#c8f6ff", outline=False)
+    return s
+
+
 ALL = {
     "intent_attack": icon_attack, "intent_block": icon_block, "intent_buff": icon_buff, "intent_curse": icon_curse,
     "intent_unknown": icon_unknown, "heart": icon_heart, "block": icon_block, "burn": icon_burn, "mark": icon_mark,
@@ -305,6 +345,7 @@ ALL = {
     "gift": icon_gift, "deck": icon_deck, "workshop": icon_workshop, "target": icon_target,
     "node_combat": node_combat, "node_elite": node_elite, "node_rest": node_rest, "node_treasure": node_treasure,
     "node_boss": node_boss, "rest_heal": rest_heal, "rest_upgrade": rest_upgrade, "rest_burn": rest_burn,
+    "node_shop": node_shop, "node_event": node_event, "gold": icon_gold,
 }
 
 

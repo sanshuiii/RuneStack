@@ -33,6 +33,9 @@ var battle_ui = null
 var workshop_button: Button
 var ws_card := 0      # 编程台里选中的卡
 var ws_slot := -1     # 选中的格子（-1 = 没选）
+var title_layer: Control
+var fader: ColorRect
+var _fading := false
 
 
 func _ready() -> void:
@@ -40,8 +43,7 @@ func _ready() -> void:
 	theme = Art.build_theme(18)
 	_build_ui()
 	_new_run()
-	if not _tutorial_seen():
-		_show_tutorial(0)
+	_show_title()
 
 
 func _new_run() -> void:
@@ -156,6 +158,14 @@ func _build_ui() -> void:
 	overlay_panel.add_child(overlay_box)
 	overlay.visible = false
 
+	# 转场用的黑幕：切换地图 / 战斗时先变黑再变亮，比直接「跳」过去舒服
+	fader = ColorRect.new()
+	fader.color = Color(0.02, 0.01, 0.03, 0.0)
+	fader.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fader.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fader.z_index = 1000
+	add_child(fader)
+
 
 # ---------------------------------------------------------------- 地图
 
@@ -214,6 +224,9 @@ func _refresh() -> void:
 		var me := Art.icon("chars/player", 64)
 		me.position = _node_pos(run.node(run.current)) - Vector2(32, 78)
 		map_root.add_child(me)
+		var bob: Tween = me.create_tween().set_loops()
+		bob.tween_property(me, "position:y", me.position.y - 6, 0.7).set_trans(Tween.TRANS_SINE)
+		bob.tween_property(me, "position:y", me.position.y, 0.7).set_trans(Tween.TRANS_SINE)
 	canvas.lines = lines
 	canvas.rings = rings
 	canvas.queue_redraw()
@@ -246,6 +259,10 @@ func _on_node(id: String) -> void:
 # ---------------------------------------------------------------- 战斗
 
 func _start_battle(id: String) -> void:
+	_fade(func(): _open_battle(id))
+
+
+func _open_battle(id: String) -> void:
 	battle_ui = BattleScene.instantiate()
 	battle_ui.data = data
 	battle_ui.run_mode = true
@@ -255,6 +272,12 @@ func _start_battle(id: String) -> void:
 
 
 func _on_battle_finished(result: String, hp: int) -> void:
+	_fade(func(): _close_battle(result, hp))
+
+
+func _close_battle(result: String, hp: int) -> void:
+	if battle_ui == null:
+		return
 	var stats := { "turns": battle_ui.battle.turn, "backlash": battle_ui.battle.backlash_count }
 	battle_ui.queue_free()
 	battle_ui = null
@@ -277,7 +300,15 @@ func _clear_overlay(title: String) -> void:
 		c.queue_free()
 	var l := Art.title(title, 34)
 	overlay_box.add_child(l)
-	overlay.visible = true
+	if not overlay.visible:
+		# 弹层出现时淡入并从略小弹到正常大小（只在第一次打开时，翻页不再弹）
+		overlay.visible = true
+		overlay.modulate.a = 0.0
+		overlay_panel.scale = Vector2(0.94, 0.94)
+		var tw: Tween = overlay.create_tween().set_parallel()
+		tw.tween_property(overlay, "modulate:a", 1.0, 0.16)
+		tw.tween_property(overlay_panel, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		(func(): overlay_panel.pivot_offset = overlay_panel.size / 2).call_deferred()
 
 
 func _hide_overlay() -> void:
@@ -706,3 +737,159 @@ func _show_tutorial(page: int) -> void:
 			_mark_tutorial_seen()
 			_hide_overlay())
 		row.add_child(skip)
+
+
+# ---------------------------------------------------------------- 转场
+
+## 先变黑 → 在黑屏时换界面 → 再变亮。整个过程不到半秒，期间不接受重复点击。
+func _fade(mid: Callable) -> void:
+	if _fading:
+		return
+	_fading = true
+	fader.mouse_filter = Control.MOUSE_FILTER_STOP
+	var tw: Tween = fader.create_tween()
+	tw.tween_property(fader, "color:a", 1.0, 0.18)
+	tw.tween_callback(mid)
+	tw.tween_interval(0.05)
+	tw.tween_property(fader, "color:a", 0.0, 0.25)
+	tw.tween_callback(func():
+		fader.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_fading = false)
+
+
+# ---------------------------------------------------------------- 标题画面
+
+## 打开游戏先看到的画面：大标题 + 主角 + 三个按钮。第一印象决定试玩的人愿不愿意往下点。
+func _show_title() -> void:
+	title_layer = Control.new()
+	title_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	title_layer.z_index = 900
+	add_child(title_layer)
+	var bg := TextureRect.new()
+	bg.texture = Art.tex("bg/battle.jpg")
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	title_layer.add_child(bg)
+	var shade := ColorRect.new()
+	shade.color = Color(0.04, 0.02, 0.07, 0.55)
+	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	title_layer.add_child(shade)
+
+	# 往上飘的符文光点：画面不是死的
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in 26:
+		var dot := ColorRect.new()
+		var sz := rng.randf_range(4, 9)
+		dot.size = Vector2(sz, sz)
+		dot.rotation = PI / 4
+		dot.color = [Art.CYAN, Art.GOLD, Art.PURPLE][i % 3]
+		dot.color.a = rng.randf_range(0.35, 0.8)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var x := rng.randf_range(0, 1280)
+		var y0 := rng.randf_range(300, 760)
+		dot.position = Vector2(x, y0)
+		title_layer.add_child(dot)
+		var dur := rng.randf_range(5.0, 9.0)
+		var tw: Tween = dot.create_tween().set_loops()
+		tw.tween_property(dot, "position:y", y0 - 420, dur)
+		tw.parallel().tween_property(dot, "modulate:a", 0.0, dur).set_ease(Tween.EASE_IN)
+		tw.tween_property(dot, "position:y", y0, 0.0)
+		tw.parallel().tween_property(dot, "modulate:a", 1.0, 0.0)
+
+	var hero := TextureRect.new()
+	hero.texture = Art.tex("chars/player")
+	hero.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hero.size = Vector2(420, 420)
+	hero.position = Vector2(90, 250)
+	hero.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_layer.add_child(hero)
+	var breathe: Tween = hero.create_tween().set_loops()
+	breathe.tween_property(hero, "position:y", 242.0, 1.4).set_trans(Tween.TRANS_SINE)
+	breathe.tween_property(hero, "position:y", 250.0, 1.4).set_trans(Tween.TRANS_SINE)
+
+	var foe := TextureRect.new()
+	foe.texture = Art.tex("chars/devourer")
+	foe.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	foe.size = Vector2(380, 380)
+	foe.position = Vector2(860, 300)
+	foe.flip_h = true
+	foe.modulate = Color(0.45, 0.38, 0.55, 0.85)
+	foe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_layer.add_child(foe)
+
+	var logo := Art.title("符文卡牌", 120, Art.GOLD)
+	logo.add_theme_constant_override("outline_size", 22)
+	logo.position = Vector2(0, 70)
+	logo.size = Vector2(1280, 150)
+	title_layer.add_child(logo)
+	var sub := Art.label("把符文刻进卡里，每一张卡都是一段小程序", 22, Art.TEXT, Art.font_bold(), 6)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.position = Vector2(0, 222)
+	sub.size = Vector2(1280, 34)
+	title_layer.add_child(sub)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	col.position = Vector2(540, 330)
+	col.size = Vector2(200, 0)
+	title_layer.add_child(col)
+	var start := Button.new()
+	start.text = "开始游戏"
+	start.custom_minimum_size = Vector2(200, 60)
+	start.add_theme_font_override("font", Art.font_title())
+	start.add_theme_font_size_override("font_size", 30)
+	start.pressed.connect(_title_start)
+	col.add_child(start)
+	var tut := Button.new()
+	tut.text = "教程"
+	tut.custom_minimum_size = Vector2(200, 50)
+	tut.pressed.connect(func():
+		_fade(func():
+			_close_title()
+			_show_tutorial(0)))
+	col.add_child(tut)
+	if not OS.has_feature("web"):
+		var quit := Button.new()
+		quit.text = "退出"
+		quit.custom_minimum_size = Vector2(200, 50)
+		quit.pressed.connect(func(): get_tree().quit())
+		col.add_child(quit)
+	var hint := Art.label("空格 / 回车 开始", 15, Art.DIM)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.position = Vector2(0, 560)
+	hint.size = Vector2(1280, 24)
+	title_layer.add_child(hint)
+	var ver := Art.label("v%s 试玩版" % ProjectSettings.get_setting("application/config/version", "0.4"), 14, Art.DIM)
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ver.position = Vector2(1000, 690)
+	ver.size = Vector2(264, 22)
+	title_layer.add_child(ver)
+
+	# 标题落下来
+	logo.modulate.a = 0.0
+	logo.position.y = 40
+	var tw2: Tween = logo.create_tween().set_parallel()
+	tw2.tween_property(logo, "modulate:a", 1.0, 0.5)
+	tw2.tween_property(logo, "position:y", 70.0, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _title_start() -> void:
+	_fade(func():
+		_close_title()
+		if not _tutorial_seen():
+			_show_tutorial(0))
+
+
+func _close_title() -> void:
+	if title_layer != null and is_instance_valid(title_layer):
+		title_layer.queue_free()
+	title_layer = null
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if title_layer != null and event is InputEventKey and event.pressed and not event.echo \
+			and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
+		_title_start()
+		get_viewport().set_input_as_handled()

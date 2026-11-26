@@ -14,6 +14,7 @@ signal hovered(on: bool)
 
 var playable := true
 var dim_label: Label
+var glow: Panel
 
 
 func setup(data, card, show_cost := true) -> void:
@@ -23,6 +24,20 @@ func setup(data, card, show_cost := true) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var frame: Dictionary = data.frames[card.frame_id]
 	var kind := Art.card_kind(data, card)
+
+	# 能打出的卡外面有一圈金光：不用读费用，一眼知道哪些现在能出
+	glow = Panel.new()
+	var gsb := StyleBoxFlat.new()
+	gsb.bg_color = Color(1.0, 0.8, 0.35, 0.0)
+	gsb.set_corner_radius_all(22)
+	gsb.shadow_color = Color(1.0, 0.82, 0.35, 0.75)
+	gsb.shadow_size = 12
+	glow.add_theme_stylebox_override("panel", gsb)
+	glow.position = Vector2(6, 6)
+	glow.size = Vector2(W - 12, H - 12)
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow.visible = false
+	add_child(glow)
 
 	var bg := TextureRect.new()
 	bg.texture = Art.tex("ui/card_" + kind)
@@ -104,9 +119,19 @@ func setup(data, card, show_cost := true) -> void:
 	mouse_exited.connect(func(): hovered.emit(false))
 
 
-func set_playable(p: bool) -> void:
+func set_playable(p: bool, show_glow := true) -> void:
 	playable = p
 	modulate = Color.WHITE if p else Color(0.62, 0.6, 0.66)
+	glow.visible = p and show_glow
+
+
+## 点了不能打出的卡：左右抖一下
+func shake() -> void:
+	var x0 := position.x
+	var tw := create_tween()
+	for i in 4:
+		tw.tween_property(self, "position:x", x0 + (8.0 if i % 2 == 0 else -8.0), 0.04)
+	tw.tween_property(self, "position:x", x0, 0.04)
 
 
 func _gui_input(event: InputEvent) -> void:
