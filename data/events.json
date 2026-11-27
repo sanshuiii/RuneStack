@@ -1,0 +1,69 @@
+{
+  "_说明": "随机事件。每个事件有若干选项，每个选项是一串效果（按顺序执行）。cost_gold / cost_hp 是前提：不够就不能选。效果类型：gold 金币，hp 生命（负数是扣），max_hp 最大生命，rune 随机符文（level 额外等级），upgrade_random 随机强化一张卡，frame 随机空卡框，curse 往牌组加诅咒，gamble 按概率得金币，unsocket 本节点允许拆符文，fight 打一场普通战斗（赢了照常拿奖励）。",
+  "events": {
+    "rune_chest": {
+      "name": "遗落的符文匣",
+      "text": "路边倒着一只上了锁的铁匣，缝隙里透出微光。锁上的尖刺看起来不太友好。",
+      "options": [
+        { "label": "撬开它", "result": "尖刺扎破了手，但匣子里的符文值得。", "effects": [ { "type": "hp", "value": -7 }, { "type": "rune", "level": 1 } ] },
+        { "label": "离开", "result": "你没有冒险。", "effects": [] }
+      ]
+    },
+    "engraver": {
+      "name": "流浪铭文师",
+      "text": "一个背着工具箱的老人拦住你：「给我点金币，我帮你把一张卡的符文刻得更深。」",
+      "options": [
+        { "label": "付 35 金币", "cost_gold": 35, "result": "老人随手挑了一张卡，符文的光变亮了。", "effects": [ { "type": "gold", "value": -35 }, { "type": "upgrade_random" } ] },
+        { "label": "婉拒", "result": "老人耸耸肩走了。", "effects": [] }
+      ]
+    },
+    "blood_altar": {
+      "name": "血祭坛",
+      "text": "石台上刻着一行字：「以血换金。」台边散落着几枚金币。",
+      "options": [
+        { "label": "割破手掌（-10 生命）", "cost_hp": 11, "result": "血渗进石缝，石台吐出一把金币。", "effects": [ { "type": "hp", "value": -10 }, { "type": "gold", "value": 65 } ] },
+        { "label": "只捡地上的", "result": "你捡起散落的几枚金币。", "effects": [ { "type": "gold", "value": 12 } ] }
+      ]
+    },
+    "spring": {
+      "name": "静心泉",
+      "text": "一汪清泉，水面上漂着一块符文石。",
+      "options": [
+        { "label": "饮水（回复 15 生命）", "result": "泉水清凉，伤口在愈合。", "effects": [ { "type": "hp", "value": 15 } ] },
+        { "label": "捞起符文石", "result": "你得到一个符文。", "effects": [ { "type": "rune", "level": 0 } ] }
+      ]
+    },
+    "odd_frame": {
+      "name": "古怪的卡框",
+      "text": "一个做工精良的空卡框插在树干上，周围的草全枯了。",
+      "options": [
+        { "label": "拔下来带走", "result": "你得到一个空卡框，但有什么东西跟着你回来了。", "effects": [ { "type": "frame" }, { "type": "curse" } ] },
+        { "label": "别碰它", "result": "你绕开了那棵树。", "effects": [] }
+      ]
+    },
+    "gambler": {
+      "name": "骰子摊",
+      "text": "戴面具的摊主晃着骰子：「押 30，赢了翻 2.5 倍。」",
+      "options": [
+        { "label": "押 30 金币（50% 拿回 75）", "cost_gold": 30, "result": "", "effects": [ { "type": "gold", "value": -30 }, { "type": "gamble", "chance": 0.5, "value": 75 } ] },
+        { "label": "不赌", "result": "你继续赶路。", "effects": [] }
+      ]
+    },
+    "workshop": {
+      "name": "废弃的工坊",
+      "text": "一间没人的工坊，工作台上的工具还能用。",
+      "options": [
+        { "label": "借用工作台", "result": "在这里可以打开编程台，自由拆装符文。", "effects": [ { "type": "unsocket" } ] },
+        { "label": "翻找抽屉", "result": "你找到一些零钱。", "effects": [ { "type": "gold", "value": 25 } ] }
+      ]
+    },
+    "ambush": {
+      "name": "伏击",
+      "text": "林子里有动静，几只怪物正埋伏着等过路人。",
+      "options": [
+        { "label": "主动出击（打一场普通战斗，多拿 20 金币）", "result": "", "effects": [ { "type": "gold", "value": 20 }, { "type": "fight" } ] },
+        { "label": "绕路（-6 生命）", "result": "你从荆棘丛里钻了过去。", "effects": [ { "type": "hp", "value": -6 } ] }
+      ]
+    }
+  }
+}

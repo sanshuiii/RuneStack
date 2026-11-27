@@ -1,0 +1,311 @@
+{
+  "encounters": {
+    "e_devourer": {
+      "mid": {
+        "backlash": 1.98,
+        "hp_lost": 25.304347826087,
+        "turns": 4.84,
+        "win": 0.92
+      },
+      "name": "符文吞噬者",
+      "start": {
+        "backlash": 0.98,
+        "hp_lost": 48.0222222222222,
+        "turns": 8.29,
+        "win": 0.45
+      },
+      "tier": "elite"
+    },
+    "e_forge": {
+      "mid": {
+        "backlash": 2.03,
+        "hp_lost": 36.0428571428571,
+        "turns": 6.16,
+        "win": 0.7
+      },
+      "name": "熔炉守卫",
+      "start": {
+        "backlash": 0.21,
+        "hp_lost": 0.0,
+        "turns": 9.72,
+        "win": 0.0
+      },
+      "tier": "boss"
+    },
+    "e_imp": {
+      "mid": {
+        "backlash": 1.31,
+        "hp_lost": 4.42,
+        "turns": 2.94,
+        "win": 1.0
+      },
+      "name": "噬负小鬼 + 骨甲兵",
+      "start": {
+        "backlash": 0.97,
+        "hp_lost": 5.91,
+        "turns": 4.09,
+        "win": 1.0
+      },
+      "tier": "normal"
+    },
+    "e_moss_bone": {
+      "mid": {
+        "backlash": 1.27,
+        "hp_lost": 5.11,
+        "turns": 3.12,
+        "win": 1.0
+      },
+      "name": "苔藓怪 + 骨甲兵",
+      "start": {
+        "backlash": 0.42,
+        "hp_lost": 6.38,
+        "turns": 4.21,
+        "win": 1.0
+      },
+      "tier": "normal"
+    },
+    "e_moths": {
+      "mid": {
+        "backlash": 0.88,
+        "hp_lost": 8.55,
+        "turns": 2.51,
+        "win": 1.0
+      },
+      "name": "灰烬蛾 ×2",
+      "start": {
+        "backlash": 0.18,
+        "hp_lost": 13.26,
+        "turns": 3.79,
+        "win": 1.0
+      },
+      "tier": "normal"
+    },
+    "e_rats": {
+      "mid": {
+        "backlash": 0.81,
+        "hp_lost": 7.38,
+        "turns": 2.46,
+        "win": 1.0
+      },
+      "name": "鼠群 ×4",
+      "start": {
+        "backlash": 0.01,
+        "hp_lost": 6.08,
+        "turns": 2.83,
+        "win": 1.0
+      },
+      "tier": "normal"
+    },
+    "e_sentinels": {
+      "mid": {
+        "backlash": 2.4,
+        "hp_lost": 32.0476190476191,
+        "turns": 5.03,
+        "win": 0.84
+      },
+      "name": "双子哨卫",
+      "start": {
+        "backlash": 1.26,
+        "hp_lost": 52.9555555555556,
+        "turns": 7.25,
+        "win": 0.45
+      },
+      "tier": "elite"
+    },
+    "e_thorns": {
+      "mid": {
+        "backlash": 0.93,
+        "hp_lost": 10.17,
+        "turns": 2.58,
+        "win": 1.0
+      },
+      "name": "棘背兽 + 苔藓怪",
+      "start": {
+        "backlash": 0.08,
+        "hp_lost": 16.95,
+        "turns": 3.54,
+        "win": 1.0
+      },
+      "tier": "normal"
+    }
+  },
+  "frames": {
+    "basic": {
+      "count": 255,
+      "delta": -0.025166240409207
+    },
+    "ember": {
+      "count": 264,
+      "delta": 0.0357345779220778
+    },
+    "finisher": {
+      "count": 247,
+      "delta": 0.032003303093209
+    },
+    "focus": {
+      "count": 268,
+      "delta": -0.0258766408919255
+    },
+    "grand": {
+      "count": 282,
+      "delta": -0.0168673892680319
+    },
+    "herald": {
+      "count": 257,
+      "delta": -0.0109198988099962
+    },
+    "large": {
+      "count": 260,
+      "delta": 0.000475113122172299
+    },
+    "loop": {
+      "count": 274,
+      "delta": -0.0214186556804443
+    },
+    "opener": {
+      "count": 247,
+      "delta": 0.00986799096236968
+    },
+    "relay": {
+      "count": 281,
+      "delta": 0.00501121163779117
+    },
+    "warden": {
+      "count": 263,
+      "delta": 0.0242759305434891
+    }
+  },
+  "full_run": {
+    "avg_floor": 10.73,
+    "death_by_type": {
+      "boss": 28,
+      "elite": 24
+    },
+    "hp_left_on_win": 20.7291666666667,
+    "win": 0.48
+  },
+  "runes": {
+    "amplify": {
+      "count": 336,
+      "delta": 0.0254238816738817
+    },
+    "charge": {
+      "count": 282,
+      "delta": -0.0253980998260396
+    },
+    "combo": {
+      "count": 321,
+      "delta": -0.0215254748266503
+    },
+    "cool": {
+      "count": 307,
+      "delta": -0.0439417015930895
+    },
+    "counter": {
+      "count": 291,
+      "delta": 0.0180295599372767
+    },
+    "detonate": {
+      "count": 276,
+      "delta": 0.0188786008230454
+    },
+    "echo": {
+      "count": 301,
+      "delta": 0.0288136534850378
+    },
+    "first": {
+      "count": 328,
+      "delta": 0.00106034791965615
+    },
+    "freq": {
+      "count": 35,
+      "delta": -0.0706953223767379
+    },
+    "guard": {
+      "count": 299,
+      "delta": 0.00607562306247811
+    },
+    "heavy": {
+      "count": 282,
+      "delta": 0.023946206342834
+    },
+    "ignite": {
+      "count": 324,
+      "delta": 0.0111468956879591
+    },
+    "insight": {
+      "count": 284,
+      "delta": -0.000291941522553074
+    },
+    "jab": {
+      "count": 287,
+      "delta": 0.0135075864679233
+    },
+    "leech": {
+      "count": 344,
+      "delta": -0.00589571220930196
+    },
+    "mark": {
+      "count": 299,
+      "delta": 0.0266314070156335
+    },
+    "on_burned": {
+      "count": 81,
+      "delta": -0.120383453459882
+    },
+    "on_hit": {
+      "count": 64,
+      "delta": -0.0309060167910449
+    },
+    "on_kill": {
+      "count": 65,
+      "delta": -0.00235801581595974
+    },
+    "pass": {
+      "count": 275,
+      "delta": -0.0114125874125883
+    },
+    "power": {
+      "count": 333,
+      "delta": -0.013602366411355
+    },
+    "recover": {
+      "count": 293,
+      "delta": -0.0139787217485074
+    },
+    "sacrifice": {
+      "count": 302,
+      "delta": 0.00229343526378933
+    },
+    "scorch": {
+      "count": 300,
+      "delta": 0.0581666666666667
+    },
+    "slash": {
+      "count": 293,
+      "delta": 0.0666207157230045
+    },
+    "split": {
+      "count": 318,
+      "delta": -0.00766537312101434
+    },
+    "store": {
+      "count": 277,
+      "delta": -0.0308882207642698
+    },
+    "sweep": {
+      "count": 332,
+      "delta": -0.0199784211472751
+    },
+    "turn_end": {
+      "count": 63,
+      "delta": 0.0062546185451211
+    },
+    "turn_start": {
+      "count": 73,
+      "delta": 0.00815159470770221
+    }
+  },
+  "runs_per_cell": 100,
+  "seconds": 77.993
+}

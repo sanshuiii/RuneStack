@@ -1,0 +1,300 @@
+{
+  "_说明": "每种敌人考验一种构筑。passives 是被动，intents 按顺序循环。tier：normal 普通 / elite 精英 / boss。",
+  "types": {
+    "moss": {
+      "name": "苔藓怪",
+      "hp": 28,
+      "tests": "入门：什么都不考",
+      "intents": [
+        {
+          "type": "attack",
+          "value": 7
+        },
+        {
+          "type": "block",
+          "value": 6
+        },
+        {
+          "type": "attack",
+          "value": 4,
+          "times": 2
+        }
+      ]
+    },
+    "bone": {
+      "name": "骨甲兵",
+      "hp": 36,
+      "tests": "高格挡：考验大数字和破防",
+      "intents": [
+        {
+          "type": "block",
+          "value": 10
+        },
+        {
+          "type": "attack",
+          "value": 9
+        },
+        {
+          "type": "buff",
+          "value": 2
+        }
+      ]
+    },
+    "hedgehog": {
+      "name": "棘背兽",
+      "hp": 28,
+      "tests": "反伤：每被命中一次你受 2 点伤害，克制多段小伤害",
+      "passives": {
+        "thorns": 2
+      },
+      "intents": [
+        {
+          "type": "attack",
+          "value": 5
+        },
+        {
+          "type": "attack",
+          "value": 7
+        },
+        {
+          "type": "block",
+          "value": 5
+        }
+      ]
+    },
+    "moth": {
+      "name": "灰烬蛾",
+      "hp": 26,
+      "tests": "净化：每次行动后清除自身燃烧和标记，铺垫必须当回合引爆",
+      "passives": {
+        "cleanse": 1
+      },
+      "intents": [
+        {
+          "type": "attack",
+          "value": 3,
+          "times": 3
+        },
+        {
+          "type": "block",
+          "value": 8
+        },
+        {
+          "type": "attack",
+          "value": 8
+        }
+      ]
+    },
+    "imp": {
+      "name": "噬负小鬼",
+      "hp": 24,
+      "tests": "吸负荷：每回合开始你的负荷 +2，考验负荷管理",
+      "passives": {
+        "load_drain": 2
+      },
+      "intents": [
+        {
+          "type": "attack",
+          "value": 6
+        },
+        {
+          "type": "buff",
+          "value": 1
+        },
+        {
+          "type": "attack",
+          "value": 7
+        }
+      ]
+    },
+    "rat": {
+      "name": "鼠群",
+      "hp": 12,
+      "tests": "成群：考验群攻",
+      "intents": [
+        {
+          "type": "attack",
+          "value": 4
+        },
+        {
+          "type": "attack",
+          "value": 5
+        },
+        {
+          "type": "block",
+          "value": 3
+        }
+      ]
+    },
+    "devourer": {
+      "name": "符文吞噬者",
+      "hp": 100,
+      "tests": "精英·封印：每回合封住一张手牌，考验牌组厚度",
+      "passives": {
+        "seal": 1
+      },
+      "intents": [
+        {
+          "type": "attack",
+          "value": 12
+        },
+        {
+          "type": "attack",
+          "value": 6,
+          "times": 2
+        },
+        {
+          "type": "buff",
+          "value": 3,
+          "block": 10
+        }
+      ]
+    },
+    "sentinel": {
+      "name": "哨卫",
+      "hp": 62,
+      "tests": "精英·共鸣：一个倒下另一个力量 +4、护甲 +10，考验均衡输出",
+      "passives": {
+        "resonance": 4
+      },
+      "intents": [
+        {
+          "type": "attack",
+          "value": 10
+        },
+        {
+          "type": "block",
+          "value": 10
+        },
+        {
+          "type": "attack",
+          "value": 5,
+          "times": 2
+        }
+      ]
+    },
+    "sentinel2": {
+      "name": "哨卫",
+      "hp": 62,
+      "tests": "",
+      "passives": {
+        "resonance": 4
+      },
+      "intents": [
+        {
+          "type": "block",
+          "value": 10
+        },
+        {
+          "type": "attack",
+          "value": 5,
+          "times": 2
+        },
+        {
+          "type": "attack",
+          "value": 10
+        }
+      ]
+    },
+    "forge": {
+      "name": "熔炉守卫",
+      "hp": 130,
+      "tests": "Boss：你每次反噬它获得 8 护甲；半血狂暴力量 +4；会往你牌组塞诅咒",
+      "passives": {
+        "backlash_feed": 8,
+        "enrage": 4
+      },
+      "intents": [
+        {
+          "type": "attack",
+          "value": 10
+        },
+        {
+          "type": "curse",
+          "value": 2,
+          "block": 12
+        },
+        {
+          "type": "attack",
+          "value": 5,
+          "times": 3
+        },
+        {
+          "type": "buff",
+          "value": 2
+        },
+        {
+          "type": "attack",
+          "value": 18
+        }
+      ]
+    }
+  },
+  "encounters": {
+    "e_moss_bone": {
+      "name": "苔藓怪 + 骨甲兵",
+      "tier": "normal",
+      "enemies": [
+        "moss",
+        "bone"
+      ]
+    },
+    "e_thorns": {
+      "name": "棘背兽 + 苔藓怪",
+      "tier": "normal",
+      "enemies": [
+        "hedgehog",
+        "moss"
+      ]
+    },
+    "e_moths": {
+      "name": "灰烬蛾 ×2",
+      "tier": "normal",
+      "enemies": [
+        "moth",
+        "moth"
+      ]
+    },
+    "e_imp": {
+      "name": "噬负小鬼 + 骨甲兵",
+      "tier": "normal",
+      "enemies": [
+        "imp",
+        "bone"
+      ]
+    },
+    "e_rats": {
+      "name": "鼠群 ×4",
+      "tier": "normal",
+      "enemies": [
+        "rat",
+        "rat",
+        "rat",
+        "rat"
+      ]
+    },
+    "e_devourer": {
+      "name": "符文吞噬者",
+      "tier": "elite",
+      "enemies": [
+        "devourer"
+      ]
+    },
+    "e_sentinels": {
+      "name": "双子哨卫",
+      "tier": "elite",
+      "enemies": [
+        "sentinel",
+        "sentinel2"
+      ]
+    },
+    "e_forge": {
+      "name": "熔炉守卫",
+      "tier": "boss",
+      "enemies": [
+        "forge"
+      ]
+    }
+  },
+  "default_encounter": "e_moss_bone"
+}

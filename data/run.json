@@ -1,0 +1,126 @@
+{
+	"_说明": "一局的规则：地图怎么生成、每层出什么节点、奖励怎么给。概率都写成权重，按比例抽。层数从 1 开始数。",
+	"map": {
+		"floors": 12,
+		"columns": 5,
+		"paths": 4,
+		"fixed_floors": {
+			"1": "combat",
+			"7": "treasure",
+			"12": "rest"
+		},
+		"early_until_floor": 4,
+		"early_weights": {
+			"combat": 60,
+			"event": 25,
+			"treasure": 15
+		},
+		"late_weights": {
+			"combat": 37,
+			"elite": 16,
+			"rest": 14,
+			"event": 14,
+			"shop": 12,
+			"treasure": 7
+		}
+	},
+	"encounters": {
+		"easy_until_floor": 3,
+		"easy_pool": [
+			"e_moss_bone",
+			"e_rats"
+		]
+	},
+	"reward": {
+		"_说明": "每种节点赢了 / 打开后给什么。rune = 符文 N 选 1；frame = 空卡框 N 选 1；extra_rune = 另送 1 个随机符文；bonus_level 是符文额外等级。",
+		"combat": {
+			"rune_choices": 3,
+			"frame_choices": 0,
+			"bonus_level": 0,
+			"extra_rune": true,
+			"_备注": "3 个符文选 1 个，另送 1 个随机符文（模拟：只给 3 选 1 时整局通关率 11%，加赠送后回到约 34%）"
+		},
+		"elite": {
+			"rune_choices": 3,
+			"frame_choices": 1,
+			"bonus_level": 1,
+			"_备注": "3 个高级符文和 1 个空卡框里选 1 个"
+		},
+		"treasure": {
+			"rune_choices": 0,
+			"frame_choices": 3,
+			"bonus_level": 1,
+			"extra_rune": true,
+			"_备注": "3 个空卡框选 1 个，另送 1 个高级符文"
+		},
+		"can_skip": true
+	},
+	"card_gen": {
+		"level_weights": {
+			"1": 60,
+			"2": 25,
+			"3": 15
+		},
+		"stop_after_chunk": 15,
+		"trigger_chunk": 30,
+		"flow_chunk": 15,
+		"freq_before_trigger": 20,
+		"max_mods_per_group": 2
+	},
+	"rest": {
+		"heal_percent": 30,
+		"upgrade_choices": 3,
+		"remove_card": true,
+		"min_deck": 5,
+		"_备注": "休息三选一：回血 / 强化一张卡 / 烧掉一张卡（卡上的符文退回背包，牌组不少于 min_deck 张）"
+	},
+	"workshop": {
+		"_说明": "编程台：地图上随时可以把背包里的符文镶进空槽、调整顺序；只有站在 unsocket_at 列出的节点上才能把符文拆下来。防止开局就把卡全拆了重组。",
+		"anytime": true,
+		"unsocket_at": [
+			"rest",
+			"treasure",
+			"shop"
+		]
+	},
+	"gold": {
+		"_说明": "金币：开局有 start，打赢后按节点类型随机给 [最少, 最多]。",
+		"start": 60,
+		"combat": [
+			14,
+			22
+		],
+		"elite": [
+			32,
+			42
+		],
+		"treasure": [
+			20,
+			30
+		],
+		"event_fight": [
+			14,
+			22
+		]
+	},
+	"shop": {
+		"_说明": "商店：rune_slots 个符文、frame_slots 个空卡框，每个只能买一次。价格按等级 / 卡框费用，再随机浮动 ±price_jitter。remove_price 是烧掉一张卡的价格，每用一次涨 remove_step。在商店也可以拆符文。",
+		"rune_slots": 5,
+		"frame_slots": 2,
+		"rune_price": {
+			"1": 45,
+			"2": 70,
+			"3": 100,
+			"4": 130
+		},
+		"frame_price": {
+			"0": 45,
+			"1": 55,
+			"2": 75,
+			"3": 95
+		},
+		"price_jitter": 0.1,
+		"remove_price": 60,
+		"remove_step": 25
+	}
+}

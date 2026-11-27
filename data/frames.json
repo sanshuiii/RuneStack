@@ -1,0 +1,14 @@
+{
+  "basic":    { "name": "基础", "cost": 1, "slots": 2, "role": "普通", "trait": "",         "trait_text": "" },
+  "focus":    { "name": "专注", "cost": 1, "slots": 3, "role": "普通", "trait": "focus",    "trait_text": "第一组数值 ×1.5" },
+  "opener":   { "name": "起手", "cost": 0, "slots": 2, "role": "开头", "trait": "opener",   "trait_text": "先手：若是本回合第一张牌，抽 1 张" },
+  "relay":    { "name": "接力", "cost": 1, "slots": 3, "role": "中间", "trait": "relay",    "trait_text": "收到传递时，本卡数值 +50%" },
+  "finisher": { "name": "收尾", "cost": 1, "slots": 3, "role": "结尾", "trait": "finisher", "trait_text": "终结：读取类效果改为读本回合所有卡的总和" },
+  "large":    { "name": "大型", "cost": 2, "slots": 5, "role": "大型", "trait": "",         "trait_text": "" },
+  "grand":    { "name": "巨构", "cost": 3, "slots": 6, "role": "大型", "trait": "",         "trait_text": "" },
+  "warden":   { "name": "守望", "cost": 1, "slots": 3, "role": "特殊", "trait": "retain",   "trait_text": "保留：回合结束不弃掉" },
+  "herald":   { "name": "先驱", "cost": 1, "slots": 2, "role": "特殊", "trait": "innate",   "trait_text": "固有：战斗开始时在手牌" },
+  "ember":    { "name": "余烬", "cost": 1, "slots": 3, "role": "特殊", "trait": "oneshot",  "trait_text": "一次性：打出后烧毁，本卡数值 ×2" },
+  "loop":     { "name": "回环", "cost": 1, "slots": 2, "role": "特殊", "trait": "loop",     "trait_text": "循环：打出后放到抽牌堆顶" },
+  "curse":    { "name": "诅咒", "cost": 1, "slots": 0, "role": "负面", "trait": "curse",    "trait_text": "反噬塞进牌组的废牌，打出后烧毁" }
+}
