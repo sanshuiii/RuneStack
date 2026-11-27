@@ -176,14 +176,13 @@
     }
   },
   "full_run": {
-    "avg_floor": 10.59,
+    "avg_floor": 10.73,
     "death_by_type": {
-      "boss": 39,
-      "combat": 7,
+      "boss": 28,
       "elite": 24
     },
-    "hp_left_on_win": 24.1333333333333,
-    "win": 0.3
+    "hp_left_on_win": 20.7291666666667,
+    "win": 0.48
   },
   "runes": {
     "amplify": {
@@ -308,5 +307,5 @@
     }
   },
   "runs_per_cell": 100,
-  "seconds": 75.195
+  "seconds": 77.993
 }

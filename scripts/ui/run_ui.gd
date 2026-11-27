@@ -13,7 +13,7 @@ const Art = preload("res://scripts/ui/art.gd")
 const CardView = preload("res://scripts/ui/card_view.gd")
 const BattleScene = preload("res://scenes/battle.tscn")
 
-const ICON := { "combat": "node_combat", "elite": "node_elite", "rest": "node_rest", "treasure": "node_treasure", "boss": "node_boss" }
+const ICON := { "combat": "node_combat", "elite": "node_elite", "rest": "node_rest", "treasure": "node_treasure", "shop": "node_shop", "event": "node_event", "boss": "node_boss" }
 const MAP_POS := Vector2(28, 70)
 const MAP_W := 860.0
 const MAP_H := 540.0
@@ -24,6 +24,7 @@ var map_root: Control
 var canvas
 var hp_label: Label
 var deck_count_label: Label
+var gold_label: Label
 var info_label: Label
 var deck_label: RichTextLabel
 var overlay: Control
@@ -81,6 +82,10 @@ func _build_ui() -> void:
 	deck_count_label = Art.label("", 22, Art.TEXT, Art.font_num(), 6)
 	deck_count_label.custom_minimum_size.x = 50
 	row.add_child(deck_count_label)
+	row.add_child(Art.icon("icons/gold", 34, "金币：战斗胜利获得，在商店花"))
+	gold_label = Art.label("", 22, Art.GOLD, Art.font_num(), 6)
+	gold_label.custom_minimum_size.x = 60
+	row.add_child(gold_label)
 	info_label = Art.label("", 20, Art.GOLD, Art.font_title(), 5)
 	info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(info_label)
@@ -116,8 +121,8 @@ func _build_ui() -> void:
 	var legend := HBoxContainer.new()
 	legend.add_theme_constant_override("separation", 6)
 	legend_panel.add_child(legend)
-	legend.add_child(Art.label("从左往右走，每次选下一列里相连的节点：", 15, Art.DIM))
-	for k in ["combat", "elite", "rest", "treasure", "boss"]:
+	legend.add_child(Art.label("从左往右走：", 15, Art.DIM))
+	for k in ["combat", "elite", "rest", "treasure", "shop", "event", "boss"]:
 		legend.add_child(Art.icon("icons/" + ICON[k], 30))
 		var l := Art.label(RunState.TYPE_NAME[k] + "　", 15, Art.TEXT, Art.font_bold())
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -180,6 +185,7 @@ func _refresh() -> void:
 	_save_record()
 	hp_label.text = "%d/%d" % [run.hp, run.max_hp]
 	deck_count_label.text = str(run.deck.size())
+	gold_label.text = str(run.gold)
 	info_label.text = "已赢 %d 场　·　%s" % [run.battles_won,
 		"还没出发" if run.current == "" else "第 %d 层" % (int(run.node(run.current).floor) + 1)]
 
@@ -254,6 +260,10 @@ func _on_node(id: String) -> void:
 			_show_reward("宝箱：选一个空卡框，另送一个符文")
 		"rest":
 			_show_rest()
+		"shop":
+			_show_shop()
+		"event":
+			_show_event()
 
 
 # ---------------------------------------------------------------- 战斗
@@ -324,6 +334,13 @@ func _dim_hint(text: String) -> Label:
 
 func _show_reward(title: String) -> void:
 	_clear_overlay(title)
+	if run.last_gold_gain > 0:
+		var gg := HBoxContainer.new()
+		gg.alignment = BoxContainer.ALIGNMENT_CENTER
+		gg.add_child(Art.icon("icons/gold", 32))
+		gg.add_child(Art.label("+%d 金币" % run.last_gold_gain, 20, Art.GOLD, Art.font_bold()))
+		overlay_box.add_child(gg)
+		run.last_gold_gain = 0
 	var gift = run.bonus_rune()
 	if gift != null:
 		run.rune_bag.append(gift)
@@ -499,7 +516,7 @@ func _show_workshop() -> void:
 		ops.add_child(b)
 	var un := Button.new()
 	var can_un: bool = run.can_unsocket()
-	un.text = "拆下放回背包" if can_un else "拆下（休息/宝箱才能）"
+	un.text = "拆下放回背包" if can_un else "拆下（休息/宝箱/商店才能）"
 	un.add_theme_font_size_override("font_size", 15)
 	un.disabled = ws_slot < 0 or not can_un
 	un.pressed.connect(func():
@@ -507,7 +524,7 @@ func _show_workshop() -> void:
 		ws_slot = -1
 		_show_workshop())
 	right.add_child(un)
-	var tip := Art.label("点背包里的符文镶进去：选中了格子就插在它前面，否则放到最后。镶进去的符文只有在休息或宝箱节点才能拆下来。", 14, Art.DIM)
+	var tip := Art.label("点背包里的符文镶进去：选中了格子就插在它前面，否则放到最后。镶进去的符文只有在休息、宝箱、商店节点才能拆下来。", 14, Art.DIM)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.custom_minimum_size.x = 270
 	right.add_child(tip)
@@ -819,14 +836,19 @@ func _show_title() -> void:
 	foe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	title_layer.add_child(foe)
 
-	var logo := Art.title("符文卡牌", 120, Art.GOLD)
+	var logo := Art.title("符文栈", 120, Art.GOLD)
 	logo.add_theme_constant_override("outline_size", 22)
 	logo.position = Vector2(0, 70)
 	logo.size = Vector2(1280, 150)
 	title_layer.add_child(logo)
+	var en := Art.label("RUNE  STACK", 30, Art.GOLD, Art.font_num(), 8)
+	en.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	en.position = Vector2(0, 214)
+	en.size = Vector2(1280, 40)
+	title_layer.add_child(en)
 	var sub := Art.label("把符文刻进卡里，每一张卡都是一段小程序", 22, Art.TEXT, Art.font_bold(), 6)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.position = Vector2(0, 222)
+	sub.position = Vector2(0, 262)
 	sub.size = Vector2(1280, 34)
 	title_layer.add_child(sub)
 
@@ -893,3 +915,180 @@ func _unhandled_input(event: InputEvent) -> void:
 			and event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
 		_title_start()
 		get_viewport().set_input_as_handled()
+
+
+
+# ---------------------------------------------------------------- 商店（规则在 data/run.json 的 shop）
+
+func _show_shop() -> void:
+	_clear_overlay("商店")
+	var head := HBoxContainer.new()
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_theme_constant_override("separation", 8)
+	head.add_child(Art.icon("icons/gold", 34))
+	head.add_child(Art.label("%d 金币" % run.gold, 22, Art.GOLD, Art.font_num(), 6))
+	overlay_box.add_child(head)
+	overlay_box.add_child(_dim_hint("每件只能买一次。在商店也可以打开编程台拆符文。"))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	overlay_box.add_child(row)
+	for i in run.shop.size():
+		var item: Dictionary = run.shop[i]
+		var b := Art.choice_button(Vector2(148, 250))
+		var v := VBoxContainer.new()
+		v.set_anchors_preset(Control.PRESET_FULL_RECT)
+		v.offset_left = 10
+		v.offset_right = -10
+		v.offset_top = 12
+		v.offset_bottom = -10
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_theme_constant_override("separation", 4)
+		b.add_child(v)
+		var ic := CenterContainer.new()
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(ic)
+		var desc := ""
+		if item.type == "rune":
+			ic.add_child(Art.rune_chip(data, item.rune, 64))
+			desc = _rune_desc(item.rune)
+		else:
+			ic.add_child(Art.icon("ui/frame_card", 72))
+			desc = "空卡框\n" + _frame_desc(item.frame)
+		var lines := desc.split("\n", true, 1)
+		var name_l := Art.label(lines[0], 15, Art.GOLD, Art.font_bold(), 3)
+		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_l.custom_minimum_size.x = 128
+		v.add_child(name_l)
+		if lines.size() > 1:
+			var body := Art.label(lines[1], 13)
+			body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			body.custom_minimum_size.x = 128
+			body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			v.add_child(body)
+		var price := HBoxContainer.new()
+		price.alignment = BoxContainer.ALIGNMENT_CENTER
+		price.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		price.add_child(Art.icon("icons/gold", 24))
+		var afford: bool = run.gold >= int(item.price)
+		price.add_child(Art.label("已售" if item.sold else str(item.price), 18, Art.GOLD if afford else Color("c06a5a"), Art.font_num(), 4))
+		v.add_child(price)
+		b.disabled = item.sold or not afford
+		if item.sold:
+			b.modulate = Color(1, 1, 1, 0.4)
+		var idx: int = i
+		b.pressed.connect(func():
+			run.buy(idx)
+			_refresh()
+			_show_shop())
+		row.add_child(b)
+
+	# 烧牌服务
+	var rm_row := HBoxContainer.new()
+	rm_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	rm_row.add_theme_constant_override("separation", 12)
+	overlay_box.add_child(rm_row)
+	var rm := Button.new()
+	var can_rm: bool = run.gold >= run.remove_price() and run.deck.size() > int(data.run.rest.get("min_deck", 5))
+	rm.text = "烧掉一张卡（%d 金币，符文退回背包）" % run.remove_price()
+	rm.icon = Art.tex("icons/rest_burn")
+	rm.add_theme_constant_override("icon_max_width", 28)
+	rm.disabled = not can_rm
+	rm.pressed.connect(_show_shop_remove)
+	rm_row.add_child(rm)
+	var ws := Button.new()
+	ws.text = "打开编程台"
+	ws.icon = Art.tex("icons/workshop")
+	ws.add_theme_constant_override("icon_max_width", 28)
+	ws.pressed.connect(func():
+		ws_slot = -1
+		_show_workshop())
+	rm_row.add_child(ws)
+	var done := Button.new()
+	done.text = "离开商店"
+	done.custom_minimum_size = Vector2(160, 0)
+	done.pressed.connect(_hide_overlay)
+	rm_row.add_child(done)
+
+
+func _show_shop_remove() -> void:
+	_clear_overlay("烧掉哪张卡？")
+	overlay_box.add_child(_dim_hint("花 %d 金币，卡上的符文全部退回背包。" % run.remove_price()))
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(520, 420)
+	overlay_box.add_child(box)
+	var list := _rest_list(box)
+	for i in run.deck.size():
+		var c = Card.from_dict(run.deck[i])
+		var b := _rest_card_button(c)
+		var idx: int = i
+		b.pressed.connect(func():
+			run.buy_remove(idx)
+			_refresh()
+			_show_shop())
+		list.add_child(b)
+	var back := Button.new()
+	back.text = "返回商店"
+	back.custom_minimum_size = Vector2(160, 0)
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	back.pressed.connect(_show_shop)
+	overlay_box.add_child(back)
+
+
+# ---------------------------------------------------------------- 随机事件（文字和效果在 data/events.json）
+
+func _show_event() -> void:
+	var ev: Dictionary = run.current_event()
+	_clear_overlay(ev.name)
+	var ic := CenterContainer.new()
+	ic.add_child(Art.icon("icons/" + ICON.event, 96))
+	overlay_box.add_child(ic)
+	var body := Art.label(ev.text, 19)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size = Vector2(620, 0)
+	overlay_box.add_child(body)
+	for i in ev.options.size():
+		var opt: Dictionary = ev.options[i]
+		var b := Art.row_button(Vector2(620, 48))
+		b.text = opt.label
+		b.add_theme_font_size_override("font_size", 19)
+		b.disabled = not run.can_choose(i)
+		if b.disabled:
+			b.tooltip_text = "金币或生命不够"
+		var idx: int = i
+		b.pressed.connect(func(): _on_event_choice(idx))
+		overlay_box.add_child(b)
+
+
+func _on_event_choice(i: int) -> void:
+	var res: Dictionary = run.choose_event(i)
+	_refresh()
+	if res.fight:
+		overlay.visible = false
+		_start_battle(run.current)
+		return
+	_clear_overlay(run.current_event().name)
+	var body := Art.label(res.text if res.text != "" else "什么也没发生。", 19)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size = Vector2(620, 0)
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	overlay_box.add_child(body)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	overlay_box.add_child(row)
+	if run.can_unsocket() and run.event_unsocket:
+		var ws := Button.new()
+		ws.text = "打开编程台"
+		ws.pressed.connect(func():
+			ws_slot = -1
+			_show_workshop())
+		row.add_child(ws)
+	var ok := Button.new()
+	ok.text = "继续"
+	ok.custom_minimum_size = Vector2(160, 0)
+	ok.pressed.connect(_hide_overlay)
+	row.add_child(ok)

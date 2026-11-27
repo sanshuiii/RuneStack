@@ -6,7 +6,7 @@ const RunMap = preload("res://scripts/core/run_map.gd")
 const DeckGen = preload("res://scripts/sim/deck_gen.gd")
 const RP = preload("res://scripts/core/rune_program.gd")
 
-const TYPE_NAME := { "combat": "战斗", "elite": "精英", "rest": "休息", "treasure": "宝箱", "boss": "Boss" }
+const TYPE_NAME := { "combat": "战斗", "elite": "精英", "rest": "休息", "treasure": "宝箱", "shop": "商店", "event": "事件", "boss": "Boss" }
 
 var data
 var rng := RandomNumberGenerator.new()
@@ -21,6 +21,13 @@ var result := ""       # "" 进行中 / "win" 通关 / "lose"
 var battles_won := 0
 var history: Array = []   # 每走一个节点记一条：楼层、类型、遭遇、战果、奖励……（存进游玩记录）
 var started_at := ""
+var gold := 0
+var last_gold_gain := 0     # 上一场战斗拿到的金币（给界面显示）
+var shop: Array = []        # 当前商店的货架：{ type: rune/frame, rune|frame, price, sold }
+var removes_bought := 0     # 在商店烧过几次牌（每次涨价）
+var event_id := ""          # 当前事件节点抽到的事件
+var events_seen: Array = []
+var event_unsocket := false # 事件「废弃的工坊」：本节点允许拆符文
 
 
 func start(p_data, seed_value: int = -1) -> void:
@@ -39,6 +46,12 @@ func start(p_data, seed_value: int = -1) -> void:
 	result = ""
 	battles_won = 0
 	history = []
+	gold = int(data.run.gold.start)
+	shop = []
+	removes_bought = 0
+	event_id = ""
+	events_seen = []
+	event_unsocket = false
 	started_at = Time.get_datetime_string_from_system().replace(":", "-")
 
 
@@ -60,6 +73,18 @@ func enter(id: String) -> String:
 	current = id
 	visited.append(id)
 	history.append({ "floor": int(map.nodes[id].floor) + 1, "type": TYPE_NAME[map.nodes[id].type], "hp_before": hp })
+	shop = []
+	event_id = ""
+	event_unsocket = false
+	last_gold_gain = 0
+	if map.nodes[id].type == "treasure":
+		var span: Array = data.run.gold.get("treasure", [0, 0])
+		last_gold_gain = rng.randi_range(int(span[0]), int(span[1]))
+		gold += last_gold_gain
+		_note("gold", "+%d" % last_gold_gain)
+	match map.nodes[id].type:
+		"shop": _make_shop()
+		"event": _pick_event()
 	return map.nodes[id].type
 
 
@@ -70,7 +95,7 @@ func encounter_for(id: String) -> String:
 	for enc_id in data.encounter_ids():
 		var enc: Dictionary = data.enemies.encounters[enc_id]
 		match n.type:
-			"combat":
+			"combat", "event":
 				var easy: bool = int(n.floor) + 1 <= int(data.run.encounters.easy_until_floor)
 				if enc.tier == "normal" and (not easy or enc_id in data.run.encounters.easy_pool):
 					pool.append(enc_id)
@@ -97,14 +122,26 @@ func after_battle(battle_result: String, hp_left: int, stats: Dictionary = {}) -
 	battles_won += 1
 	if map.nodes[current].type == "boss":
 		result = "win"
+		return
+	var key: String = "event_fight" if map.nodes[current].type == "event" else map.nodes[current].type
+	var span: Array = data.run.gold.get(key, [0, 0])
+	last_gold_gain = rng.randi_range(int(span[0]), int(span[1]))
+	gold += last_gold_gain
+	_note("gold", "+%d" % last_gold_gain)
 
 
 ## 奖励选项（见 run.json 的 reward）。每项是：
 ##   { "type": "rune", "rune": {id, level} }  符文，进背包
 ##   { "type": "frame", "frame": id }         空卡框，作为一张新卡进牌组
 ## 宝箱另外白送一个符文，用 bonus_rune() 取。
+## 事件里打的仗按普通战斗给奖励
+func _reward_type() -> String:
+	var t: String = map.nodes[current].type
+	return "combat" if t == "event" else t
+
+
 func reward_options() -> Array:
-	var cfg: Dictionary = data.run.reward.get(map.nodes[current].type, data.run.reward.combat)
+	var cfg: Dictionary = data.run.reward.get(_reward_type(), data.run.reward.combat)
 	var out: Array = []
 	for i in int(cfg.rune_choices):
 		out.append({ "type": "rune", "rune": random_rune(int(cfg.bonus_level)) })
@@ -115,7 +152,7 @@ func reward_options() -> Array:
 
 
 func bonus_rune():
-	var cfg: Dictionary = data.run.reward.get(map.nodes[current].type, {})
+	var cfg: Dictionary = data.run.reward.get(_reward_type(), {})
 	if cfg.get("extra_rune", false):
 		return random_rune(int(cfg.bonus_level))
 	return null
@@ -165,7 +202,7 @@ func socket(card_index: int, bag_index: int, pos := -1) -> bool:
 func can_unsocket() -> bool:
 	if current == "":
 		return false
-	return map.nodes[current].type in data.run.workshop.get("unsocket_at", [])
+	return event_unsocket or map.nodes[current].type in data.run.workshop.get("unsocket_at", [])
 
 
 ## 拆下卡上第 pos 格的符文，放回背包（不在允许的节点上会失败）
@@ -262,8 +299,148 @@ func to_record() -> Dictionary:
 		"result": { "": "进行中", "win": "通关", "lose": "失败" }[result],
 		"floor": history.size(),
 		"hp": "%d/%d" % [hp, max_hp],
+		"gold": gold,
 		"battles_won": battles_won,
 		"deck": cards,
 		"rune_bag": bag,
 		"path": history,
 	}
+
+
+
+# ---------------------------------------------------------------- 商店
+
+func _make_shop() -> void:
+	var cfg: Dictionary = data.run.shop
+	shop = []
+	for i in int(cfg.rune_slots):
+		var r: Dictionary = random_rune(0)
+		shop.append({ "type": "rune", "rune": r, "price": _jitter(int(cfg.rune_price.get(str(int(r.level)), 130))), "sold": false })
+	var frames: Array = data.frames.keys().filter(func(f): return f != "curse")
+	for i in int(cfg.frame_slots):
+		var f: String = frames[rng.randi_range(0, frames.size() - 1)]
+		shop.append({ "type": "frame", "frame": f, "price": _jitter(int(cfg.frame_price.get(str(int(data.frames[f].cost)), 95))), "sold": false })
+
+
+func _jitter(price: int) -> int:
+	var j: float = float(data.run.shop.price_jitter)
+	return int(round(price * rng.randf_range(1.0 - j, 1.0 + j)))
+
+
+## 买货架上第 i 件：符文进背包，卡框作为一张空卡进牌组
+func buy(i: int) -> bool:
+	if i < 0 or i >= shop.size():
+		return false
+	var item: Dictionary = shop[i]
+	if item.sold or gold < int(item.price):
+		return false
+	gold -= int(item.price)
+	item.sold = true
+	if item.type == "rune":
+		rune_bag.append(item.rune.duplicate())
+		_note_list("bought", data.rune_label(item.rune))
+	else:
+		deck.append({ "frame": item.frame, "runes": [], "name": "" })
+		_note_list("bought", data.frames[item.frame].name + "框")
+	return true
+
+
+func remove_price() -> int:
+	return int(data.run.shop.remove_price) + removes_bought * int(data.run.shop.remove_step)
+
+
+## 商店的烧牌服务：和休息的烧牌一样，符文退回背包，但要花钱、每次涨价
+func buy_remove(card_index: int) -> bool:
+	var price := remove_price()
+	if gold < price or card_index < 0 or card_index >= deck.size() or deck.size() <= int(data.run.rest.get("min_deck", 5)):
+		return false
+	var c: Dictionary = deck.pop_at(card_index)
+	for r in c.runes:
+		rune_bag.append(r)
+	gold -= price
+	removes_bought += 1
+	_note_list("bought", "烧掉 %s" % str(c.get("name", "")))
+	return true
+
+
+# ---------------------------------------------------------------- 随机事件
+
+func _pick_event() -> void:
+	var ids: Array = data.events.events.keys().filter(func(k): return not events_seen.has(k))
+	if ids.is_empty():
+		events_seen = []
+		ids = data.events.events.keys()
+	event_id = ids[rng.randi_range(0, ids.size() - 1)]
+	events_seen.append(event_id)
+	_note("event", data.events.events[event_id].name)
+
+
+func current_event() -> Dictionary:
+	return data.events.events.get(event_id, {})
+
+
+## 这个选项现在能不能选（金币、生命够不够）
+func can_choose(option_index: int) -> bool:
+	var opt: Dictionary = current_event().options[option_index]
+	return gold >= int(opt.get("cost_gold", 0)) and hp >= int(opt.get("cost_hp", 0))
+
+
+## 选一个选项，依次执行效果。返回 { text: 结果描述, fight: 是否要打一场 }
+func choose_event(option_index: int) -> Dictionary:
+	var out := { "text": "", "fight": false }
+	if not can_choose(option_index):
+		return out
+	var opt: Dictionary = current_event().options[option_index]
+	var lines: Array = []
+	if str(opt.get("result", "")) != "":
+		lines.append(opt.result)
+	for e in opt.effects:
+		match e.type:
+			"gold":
+				gold = max(0, gold + int(e.value))
+				lines.append("金币 %+d" % int(e.value))
+			"hp":
+				var before := hp
+				hp = clampi(hp + int(e.value), 1, max_hp)
+				lines.append("生命 %+d" % (hp - before))
+			"max_hp":
+				max_hp += int(e.value)
+				hp = clampi(hp + max(0, int(e.value)), 1, max_hp)
+			"rune":
+				var r: Dictionary = random_rune(int(e.get("level", 0)))
+				rune_bag.append(r)
+				lines.append("得到符文：" + data.rune_label(r))
+			"frame":
+				var frames: Array = data.frames.keys().filter(func(f): return f != "curse")
+				var f: String = frames[rng.randi_range(0, frames.size() - 1)]
+				deck.append({ "frame": f, "runes": [], "name": "" })
+				lines.append("得到空卡框：" + data.frames[f].name + "框")
+			"curse":
+				deck.append({ "frame": "curse", "runes": [], "name": "诅咒" })
+				lines.append("牌组里多了一张诅咒。")
+			"upgrade_random":
+				var cands: Array = upgrade_candidates()
+				if not cands.is_empty():
+					var name: String = str(deck[cands[0]].get("name", ""))
+					upgrade_card(cands[0])
+					lines.append("「%s」的每个符文 +1 级。" % name)
+			"gamble":
+				if rng.randf() < float(e.chance):
+					gold += int(e.value)
+					lines.append("赢了！拿到 %d 金币。" % int(e.value))
+				else:
+					lines.append("输了，金币归摊主。")
+			"unsocket":
+				event_unsocket = true
+			"fight":
+				out.fight = true
+	_note("choice", opt.label)
+	out.text = "\n".join(lines)
+	return out
+
+
+func _note_list(key: String, value) -> void:
+	if not history.is_empty():
+		if not history[-1].has(key):
+			history[-1][key] = []
+		history[-1][key].append(value)

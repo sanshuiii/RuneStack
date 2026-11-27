@@ -11,14 +11,17 @@
 		},
 		"early_until_floor": 4,
 		"early_weights": {
-			"combat": 80,
-			"treasure": 20
+			"combat": 60,
+			"event": 25,
+			"treasure": 15
 		},
 		"late_weights": {
-			"combat": 50,
-			"elite": 20,
-			"rest": 16,
-			"treasure": 14
+			"combat": 37,
+			"elite": 16,
+			"rest": 14,
+			"event": 14,
+			"shop": 12,
+			"treasure": 7
 		}
 	},
 	"encounters": {
@@ -76,7 +79,48 @@
 		"anytime": true,
 		"unsocket_at": [
 			"rest",
-			"treasure"
+			"treasure",
+			"shop"
 		]
+	},
+	"gold": {
+		"_说明": "金币：开局有 start，打赢后按节点类型随机给 [最少, 最多]。",
+		"start": 60,
+		"combat": [
+			14,
+			22
+		],
+		"elite": [
+			32,
+			42
+		],
+		"treasure": [
+			20,
+			30
+		],
+		"event_fight": [
+			14,
+			22
+		]
+	},
+	"shop": {
+		"_说明": "商店：rune_slots 个符文、frame_slots 个空卡框，每个只能买一次。价格按等级 / 卡框费用，再随机浮动 ±price_jitter。remove_price 是烧掉一张卡的价格，每用一次涨 remove_step。在商店也可以拆符文。",
+		"rune_slots": 5,
+		"frame_slots": 2,
+		"rune_price": {
+			"1": 45,
+			"2": 70,
+			"3": 100,
+			"4": 130
+		},
+		"frame_price": {
+			"0": 45,
+			"1": 55,
+			"2": 75,
+			"3": 95
+		},
+		"price_jitter": 0.1,
+		"remove_price": 60,
+		"remove_step": 25
 	}
 }

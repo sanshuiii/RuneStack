@@ -33,6 +33,7 @@ func _init() -> void:
 	test_map(data)
 	test_run(data)
 	test_record(data)
+	test_shop_and_events(data)
 	print("\n通过 %d 项，失败 %d 项" % [passed, failures])
 	quit(1 if failures > 0 else 0)
 
@@ -313,3 +314,58 @@ func test_record(data) -> void:
 	var first: Dictionary = rec.path[0]
 	check(rec.path.size() == run.visited.size() and first.has("encounter") and first.has("result") and first.has("turns"), "游玩记录：每个节点都有遭遇和战果")
 	check(rec.deck.size() == run.deck.size() and JSON.stringify(rec) != "", "游玩记录：最终牌组可导出为 JSON")
+
+
+## 金币、商店、随机事件
+func test_shop_and_events(data) -> void:
+	var run = RunState.new()
+	run.start(data, 99)
+	check(run.gold == int(data.run.gold.start), "开局金币")
+	var first: String = run.choices()[0]
+	run.enter(first)
+	run.after_battle("win", run.hp)
+	var span: Array = data.run.gold.combat
+	check(run.last_gold_gain >= int(span[0]) and run.last_gold_gain <= int(span[1]) and run.gold == int(data.run.gold.start) + run.last_gold_gain, "普通战斗给金币")
+	# 商店
+	run.map.nodes[first].type = "shop"
+	run._make_shop()
+	check(run.shop.size() == int(data.run.shop.rune_slots) + int(data.run.shop.frame_slots), "商店货架数量")
+	run.gold = 1000
+	var bag: int = run.rune_bag.size()
+	check(run.buy(0) and run.rune_bag.size() == bag + 1 and not run.buy(0), "买符文进背包，同一件不能买两次")
+	var deck_n: int = run.deck.size()
+	check(run.buy(run.shop.size() - 1) and run.deck.size() == deck_n + 1, "买卡框变成一张空卡")
+	run.gold = 0
+	check(not run.buy(1), "金币不够买不了")
+	run.gold = 1000
+	var p1: int = run.remove_price()
+	check(run.buy_remove(0) and run.remove_price() == p1 + int(data.run.shop.remove_step), "商店烧牌，每次涨价")
+	check(run.can_unsocket(), "商店里可以拆符文")
+	# 事件
+	run.map.nodes[first].type = "event"
+	run.event_id = "blood_altar"
+	run.hp = 5
+	check(not run.can_choose(0), "生命不够不能献血")
+	run.hp = 40
+	var g: int = run.gold
+	run.choose_event(0)
+	check(run.hp == 30 and run.gold == g + 65, "血祭坛：-10 生命 +65 金币")
+	run.event_id = "ambush"
+	var res: Dictionary = run.choose_event(0)
+	check(res.fight and data.enemies.encounters[run.encounter_for(first)].tier == "normal", "伏击：打一场普通战斗")
+	run.event_id = "workshop"
+	run.map.nodes[first].type = "event"
+	run.event_unsocket = false
+	run.choose_event(0)
+	check(run.can_unsocket(), "废弃的工坊：可以拆符文")
+	run.event_id = "odd_frame"
+	var n: int = run.deck.size()
+	run.choose_event(0)
+	check(run.deck.size() == n + 2 and run.deck[-1].frame == "curse", "古怪的卡框：空卡框 + 诅咒")
+	# 地图上会出现商店和事件
+	var seen := {}
+	for i in 30:
+		var m = RunMap.generate(RandomNumberGenerator.new(), data.run.map)
+		for id in m.nodes:
+			seen[m.nodes[id].type] = true
+	check(seen.has("shop") and seen.has("event"), "地图会生成商店和事件节点")

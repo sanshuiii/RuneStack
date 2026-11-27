@@ -27,6 +27,21 @@ static func play(data, seed_value: int) -> RefCounted:
 					_take_reward(run)
 			"treasure":
 				_take_reward(run)
+			"shop":
+				_shop(run)
+			"event":
+				var opt: int = 0 if run.can_choose(0) and run.hp > run.max_hp * 0.5 else run.current_event().options.size() - 1
+				if not run.can_choose(opt):
+					opt = run.current_event().options.size() - 1
+				var res: Dictionary = run.choose_event(opt)
+				if res.fight:
+					var b = Battle.new()
+					b.quiet = true
+					b.setup(data, run.encounter_for(id), run.deck, seed_value * 100 + guard, run.hp)
+					AI.play_battle(b)
+					run.after_battle(b.result, b.player.hp, { "turns": b.turn, "backlash": b.backlash_count })
+					if run.result == "":
+						_take_reward(run)
 			"rest":
 				if run.hp < run.max_hp * 0.7:
 					run.rest_heal()
@@ -51,6 +66,8 @@ static func _pick_node(run, opts: Array) -> String:
 			"elite": sc = -3.0 if low else 2.0
 			"combat": sc = 1.0 if low else 3.0
 			"treasure": sc = 4.0
+			"shop": sc = 3.5 if run.gold >= 60 else 0.5
+			"event": sc = 2.0
 			"boss": sc = 0.0
 		if sc > best_score:
 			best_score = sc
@@ -66,6 +83,24 @@ static func _take_reward(run) -> void:
 	var extra = run.bonus_rune()
 	if extra != null:
 		run.rune_bag.append(extra)
+	_auto_socket(run)
+
+
+## 商店：先花钱烧掉空卡，再买得起的效果/修饰符文（便宜的优先）
+static func _shop(run) -> void:
+	var e: int = _empty_card(run)
+	if e >= 0 and run.gold >= run.remove_price():
+		run.buy_remove(e)
+	var idx: Array = range(run.shop.size())
+	idx.sort_custom(func(a, b): return int(run.shop[a].price) < int(run.shop[b].price))
+	for i in idx:
+		var item: Dictionary = run.shop[i]
+		if item.type == "rune" and run.data.runes[item.rune.id].cat in ["effect", "modifier"]:
+			run.buy(i)
+	_auto_socket(run)
+
+
+static func _auto_socket(run) -> void:
 	var i := 0
 	while i < run.rune_bag.size():
 		var r: Dictionary = run.rune_bag[i]

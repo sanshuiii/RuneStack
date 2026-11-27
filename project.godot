@@ -3,8 +3,8 @@ config_version=5
 
 [application]
 
-config/name="符文卡牌原型"
-config/version="0.4"
+config/name="Rune Stack"
+config/version="0.5"
 run/main_scene="res://scenes/run.tscn"
 config/features=PackedStringArray("4.4")
 config/icon="res://assets/icon.png"

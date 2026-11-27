@@ -9,6 +9,7 @@ var enemies: Dictionary
 var starting_deck: Array
 var run: Dictionary
 var tutorial: Dictionary
+var events: Dictionary
 
 
 static func load_all(dir := "res://data") -> RefCounted:
@@ -20,6 +21,7 @@ static func load_all(dir := "res://data") -> RefCounted:
 	d.starting_deck = _read(dir + "/starting_deck.json")
 	d.run = _read(dir + "/run.json")
 	d.tutorial = _read(dir + "/tutorial.json")
+	d.events = _read(dir + "/events.json")
 	return d
 
 
