@@ -4,6 +4,9 @@ extends RefCounted
 
 signal changed               # 状态变了，界面需要刷新
 signal logged(text: String)  # 新的战斗日志
+## 表现用的事件流：每一下命中、挂燃烧、引爆、组合，界面按顺序一个个播出来（打击感）
+## ev.t = "hit" / "burn" / "detonate" / "burn_tick" / "combo"；ev.target = 敌人下标
+signal fx(ev: Dictionary)
 
 const Combatant = preload("res://scripts/core/combatant.gd")
 const Card = preload("res://scripts/core/card.gd")
@@ -38,6 +41,7 @@ var stored_mods: Array = []    # 储存：交给下回合第一张卡
 var last_damage := 0           # 返回值：上一张卡造成的伤害
 var turn_damage := 0           # 本回合所有卡造成的伤害总和
 var played_this_turn := 0
+var combos_this_turn: Array = []   # 本回合已经弹过的组合 id
 
 # 统计（模拟器用）
 var backlash_count := 0
@@ -110,6 +114,7 @@ func start_player_turn() -> void:
 	load_meter = max(0, load_meter - int(data.config.load_decay_per_turn))
 	played_this_turn = 0
 	codex_used.fill(false)
+	combos_this_turn = []
 	board_fires = {}
 	turn_damage = 0
 	last_damage = 0
@@ -206,7 +211,7 @@ func _resolve(card, target_index: int) -> bool:
 	var prog: Dictionary = RP.program_of(data, card)
 	var received: Array = pass_mods
 	pass_mods = []
-	var out := { "damage": 0, "hits": [], "kills": [] }
+	var out := { "damage": 0, "hits": [], "kills": [], "max_layers": 0 }
 	var ctx := { "comp": 1.0, "played_before": played_before, "received": received, "received_used": false, "out": out }
 	run_items(card, frame, prog.segments[0].items, target, ctx)
 	if not ctx.received_used and not received.is_empty():
@@ -234,6 +239,7 @@ func _resolve(card, target_index: int) -> bool:
 	last_damage = out.damage
 	turn_damage += out.damage
 	played_this_turn += 1
+	_check_combos(card, received, out)
 	if frame.get("trait", "") == "opener" and played_before == 0:
 		add_log("先手：抽 1 张")
 		draw(1)
@@ -264,6 +270,7 @@ func end_turn() -> void:
 		if e.is_alive() and e.burn > 0:
 			var lost: int = min(e.hp, e.burn)
 			e.hp -= lost
+			_fx({ "t": "burn_tick", "target": enemies.find(e), "amount": lost })
 			add_log("%s 受到燃烧伤害 %d" % [e.name, lost])
 			e.burn -= 1
 			_after_enemy_damaged(e)
@@ -365,6 +372,8 @@ func _execute_group(card, frame: Dictionary, g: Dictionary, target, ctx: Diction
 			for t in targets:
 				var layers: int = t.burn
 				t.burn = 0
+				out.max_layers = max(int(out.get("max_layers", 0)), layers)
+				_fx({ "t": "detonate", "target": enemies.find(t), "layers": layers })
 				_deal(t, RP.apply(layers * v, s), s, out, def.name)
 		"counter":
 			for t in targets:
@@ -373,6 +382,7 @@ func _execute_group(card, frame: Dictionary, g: Dictionary, target, ctx: Diction
 			for t in targets:
 				var n: int = RP.apply(v, s)
 				t.burn += n
+				_fx({ "t": "burn", "target": enemies.find(t), "amount": n, "total": t.burn })
 				add_log("%s：%s 燃烧 +%d" % [def.name, t.name, n])
 		"mark":
 			for t in targets:
@@ -421,9 +431,11 @@ func _deal(t, amount: int, s: Dictionary, out: Dictionary, src_name: String) -> 
 	var lost: int = t.take_damage(amount)
 	out.damage += dealt
 	out.hits.append(t)
+	_fx({ "t": "hit", "target": enemies.find(t), "amount": lost, "blocked": dealt - lost, "src": src_name })
 	var msg := "%s 对 %s 造成 %d 伤害" % [src_name, t.name, lost]
 	if int(s.ignite) > 0:
 		t.burn += int(s.ignite)
+		_fx({ "t": "burn", "target": enemies.find(t), "amount": int(s.ignite), "total": t.burn })
 		msg += "，燃烧 +%d" % int(s.ignite)
 	add_log(msg)
 	if int(s.leech) > 0 and dealt > 0:
@@ -590,6 +602,61 @@ func _backlash() -> void:
 		if e.is_alive() and e.passives.has("backlash_feed"):
 			e.block += int(e.passives.backlash_feed)
 			add_log("%s 吞下反噬：格挡 +%d" % [e.name, int(e.passives.backlash_feed)])
+
+
+func _fx(ev: Dictionary) -> void:
+	if not quiet:
+		fx.emit(ev)
+
+
+## 命名组合（data/combos.json）：打出一张卡后检查，每个组合每回合最多弹一次
+func _check_combos(card, received: Array, out: Dictionary) -> void:
+	if quiet or data.combos.is_empty():
+		return
+	var fired: Array = []
+	for cb in data.combos.get("combos", []):
+		if combos_this_turn.has(cb.id):
+			continue
+		var ok := false
+		match String(cb.type):
+			"card_sequence":
+				var k := 0
+				for r in card.runes:
+					if k < cb.seq.size() and r.id == cb.seq[k]:
+						k += 1
+				ok = k == cb.seq.size()
+			"received":
+				ok = received.any(func(m): return m.id == cb.rune)
+			"detonate_layers":
+				ok = int(out.get("max_layers", 0)) >= int(cb.min)
+			"turn_damage":
+				ok = turn_damage >= int(cb.min)
+			"kills_in_play":
+				ok = out.kills.size() >= int(cb.min)
+			"hits_in_play":
+				ok = out.hits.size() >= int(cb.min)
+		if ok:
+			combos_this_turn.append(cb.id)
+			fired.append(cb)
+	# 带 min 的同类组合一次跨过好几档时只留最高那档
+	var best := {}
+	for cb in fired:
+		if cb.has("min"):
+			var t := String(cb.type)
+			if not best.has(t) or int(cb.min) > int(best[t].min):
+				best[t] = cb
+	fired = fired.filter(func(cb): return not cb.has("min") or best[String(cb.type)] == cb)
+	if fired.is_empty():
+		return
+	fired.sort_custom(func(a, b): return int(a.get("rank", 0)) > int(b.get("rank", 0)))
+	for cb in fired:
+		add_log("【组合】%s：%s" % [cb.name, cb.text])
+	var head = fired[0]
+	var others: Array = []
+	for cb in fired.slice(1):
+		others.append(cb.name)
+	_fx({ "t": "combo", "id": head.id, "name": head.name, "text": head.text,
+		"ids": fired.map(func(cb): return cb.id), "also": others })
 
 
 func add_log(text: String) -> void:

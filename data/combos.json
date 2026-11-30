@@ -1,0 +1,17 @@
+{
+  "_说明": "命名组合：打出一张卡后检查，满足条件就弹出组合横幅（每个组合每回合最多一次）。第一次触发会记进图鉴并标「新发现」。type：card_sequence = 同一张卡里按顺序出现这些符文（中间可以隔别的）；received = 这张卡收到的传递里有某个符文；detonate_layers = 一次引爆至少 min 层燃烧；turn_damage = 本回合卡牌伤害累计到 min；kills_in_play = 一张卡打倒至少 min 个敌人；hits_in_play = 一张卡命中至少 min 次。 rank = 档次，一张卡同时触发多个组合时只把最高档做成大横幅，其余列在下面；同一 type 带 min 的只留最高那档。",
+  "combos": [
+    { "id": "fire_burst", "name": "焚爆", "text": "同一张卡里先挂燃烧，再把它引爆", "type": "card_sequence", "seq": [
+        "scorch", "detonate"
+      ], "rank": 2 },
+    { "id": "torch_relay", "name": "薪火相传", "text": "上一张卡把「点燃」传了过来", "type": "received", "rune": "ignite", "rank": 2 },
+    { "id": "charged_relay", "name": "蓄力一击", "text": "上一张卡把「增幅」传了过来", "type": "received", "rune": "amplify", "rank": 2 },
+    { "id": "inferno", "name": "烈焰审判", "text": "一次引爆 15 层以上的燃烧", "type": "detonate_layers", "min": 15, "rank": 4 },
+    { "id": "pyre", "name": "炼狱焚天", "text": "一次引爆 30 层以上的燃烧", "type": "detonate_layers", "min": 30, "rank": 6 },
+    { "id": "flurry", "name": "乱刃", "text": "一张卡命中 4 次以上", "type": "hits_in_play", "min": 4, "rank": 3 },
+    { "id": "double_kill", "name": "一石二鸟", "text": "一张卡打倒两个敌人", "type": "kills_in_play", "min": 2, "rank": 4 },
+    { "id": "heat_30", "name": "炽热", "text": "本回合卡牌伤害达到 30", "type": "turn_damage", "min": 30, "rank": 1 },
+    { "id": "heat_60", "name": "燎原", "text": "本回合卡牌伤害达到 60", "type": "turn_damage", "min": 60, "rank": 3 },
+    { "id": "heat_100", "name": "焚天", "text": "本回合卡牌伤害达到 100", "type": "turn_damage", "min": 100, "rank": 5 }
+  ]
+}

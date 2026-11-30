@@ -43,6 +43,15 @@ var _prev_energy := -1
 var _hand_key_prev: Array = []
 var _finished_sent := false
 var _prev_backlash := 0
+# 打击感：战斗规则发来的事件（每一下命中、引爆、组合）排队一个个播
+var _fx_cursor := 0.0          # 下一个特效最早什么时候播（秒）
+var _combo_cursor := 0.0
+var _fx_handled := {}          # 这次刷新里已经由逐下特效显示过伤害的敌人，不再弹汇总数字
+var heat_label: Label          # 本回合伤害计数，越打越大
+var _heat_prev := 0
+var combo_banner: Control
+var _discovered := {}          # 已经发现过的组合（存在 user://，跨局保留）
+const DISCOVERED_PATH := "user://discovered_combos.json"
 
 # 界面元素
 var top_label: Label
@@ -105,6 +114,11 @@ func _new_battle() -> void:
 	_prev_backlash = 0
 	_draw_delay = 0.35
 	battle.logged.connect(_on_logged)
+	battle.fx.connect(_on_fx)
+	_fx_cursor = 0.0
+	_combo_cursor = 0.0
+	_fx_handled = {}
+	_heat_prev = 0
 	battle.setup(data, encounter_id, run_args.get("deck", []), -1, run_args.get("hp", -1), run_args.get("codex", null))
 	_build_fighters()
 	_snapshot()
@@ -281,6 +295,64 @@ func _build_ui() -> void:
 	preview_label.add_theme_font_size_override("normal_font_size", 16)
 	preview_panel.add_child(preview_label)
 
+	# 本回合伤害：打得越多字越大、越金
+	heat_label = Art.num_label("", 30, Art.GOLD, 10)
+	heat_label.position = Vector2(390, 52)
+	heat_label.size = Vector2(500, 70)
+	heat_label.pivot_offset = Vector2(250, 35)
+	heat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heat_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	heat_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	heat_label.visible = false
+	add_child(heat_label)
+
+	# 组合横幅
+	combo_banner = Control.new()
+	combo_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	combo_banner.position = Vector2(290, 130)
+	combo_banner.size = Vector2(700, 160)
+	combo_banner.pivot_offset = Vector2(350, 80)
+	combo_banner.visible = false
+	combo_banner.z_index = 320
+	add_child(combo_banner)
+	var cbg := TextureRect.new()
+	cbg.texture = Art.tex("ui/banner_red")
+	cbg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cbg.size = combo_banner.size
+	cbg.modulate = Color(1, 0.85, 0.6)
+	combo_banner.add_child(cbg)
+	var cname := Art.title("", 54, Art.GOLD)
+	cname.name = "Name"
+	cname.position = Vector2(0, 12)
+	cname.size = Vector2(700, 72)
+	combo_banner.add_child(cname)
+	var ctext := Art.label("", 18, Color.WHITE, Art.font_bold(), 5)
+	ctext.name = "Text"
+	ctext.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ctext.position = Vector2(0, 84)
+	ctext.size = Vector2(700, 30)
+	combo_banner.add_child(ctext)
+	var calso := Art.label("", 15, Color("ffd9a0"), Art.font_bold(), 4)
+	calso.name = "Also"
+	calso.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	calso.position = Vector2(0, 116)
+	calso.size = Vector2(700, 26)
+	combo_banner.add_child(calso)
+	var cnew := Art.label("新发现！", 18, Art.OUTLINE, Art.font_bold(), 0)
+	cnew.name = "New"
+	cnew.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cnew.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cnew.position = Vector2(560, -6)
+	cnew.size = Vector2(110, 32)
+	var cnew_bg := ColorRect.new()
+	cnew_bg.name = "NewBg"
+	cnew_bg.color = Art.GOLD
+	cnew_bg.position = cnew.position
+	cnew_bg.size = cnew.size
+	combo_banner.add_child(cnew_bg)
+	combo_banner.add_child(cnew)
+	_load_discovered()
+
 	fx_layer = Control.new()
 	fx_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fx_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -415,9 +487,13 @@ func _refresh() -> void:
 	_prev_energy = battle.energy
 	if battle.backlash_count > _prev_backlash:
 		_prev_backlash = battle.backlash_count
-		_show_turn_banner("反噬！", "ui/banner_red")
-		_shake(14.0)
-		_pulse(load_box, 1.2)
+		# 和组合横幅错开，别叠在一起
+		var now := Time.get_ticks_msec() / 1000.0
+		var wait := maxf(0.0, _combo_cursor - now)
+		get_tree().create_timer(wait).timeout.connect(func():
+			_show_turn_banner("反噬！", "ui/banner_red")
+			_shake(14.0)
+			_pulse(load_box, 1.2))
 	var threshold := int(data.config.load_threshold)
 	var ratio := clampf(float(battle.load_meter) / threshold, 0.0, 1.0)
 	load_bar_fill.size.x = 164 * ratio
@@ -432,6 +508,7 @@ func _refresh() -> void:
 		_mods_text("传递槽", battle.pass_mods), _mods_text("储存", battle.stored_mods),
 		battle.last_damage, battle.turn_damage, battle.played_this_turn]
 	end_turn_button.disabled = battle.result != ""
+	_refresh_heat()
 	_refresh_hand()
 
 	if battle.turn != _last_turn and battle.result == "":
@@ -709,15 +786,18 @@ func _play_feedback() -> void:
 	_feedback_for(player_view, battle.player, _prev.p, true)
 	for i in battle.enemies.size():
 		if i < _prev.e.size():
-			_feedback_for(enemy_views[i], battle.enemies[i], _prev.e[i], false)
+			_feedback_for(enemy_views[i], battle.enemies[i], _prev.e[i], false, _fx_handled.has(i))
+	_fx_handled = {}
 	_snapshot()
 
 
-func _feedback_for(view, c, prev: Array, is_player: bool) -> void:
+func _feedback_for(view, c, prev: Array, is_player: bool, handled := false) -> void:
 	var dhp: int = c.hp - int(prev[0])
 	var dblock: int = c.block - int(prev[1])
 	var at: Vector2 = view.center_pos()
-	if dhp < 0:
+	if dhp < 0 and handled:
+		pass   # 逐下特效已经把每一下伤害都弹过了
+	elif dhp < 0:
 		_float_text(str(dhp), at, Color("ff5a4a"), 44)
 		view.hit_flash()
 		if is_player:
@@ -792,6 +872,145 @@ func _pulse(node: Control, peak: float) -> void:
 	var tw: Tween = node.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(node, "scale", Vector2(peak, peak), 0.08)
 	tw.tween_property(node, "scale", Vector2.ONE, 0.2)
+
+
+# ---------------------------------------------------------------- 爽感：逐下伤害、引爆、组合横幅
+
+## 战斗规则每发生一件事就发一个事件过来；这里排队，按节奏一个个播。
+## 原则：一张卡打出很多下时，「一下一下」看见比「一次性掉一大截血」爽得多。
+func _on_fx(ev: Dictionary) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if ev.t == "combo":
+		# 等这张卡的伤害数字播完再亮横幅
+		var at := maxf(maxf(now + 0.25, _fx_cursor + 0.1), _combo_cursor)
+		_combo_cursor = at + 1.4
+		get_tree().create_timer(at - now).timeout.connect(func(): _show_combo(ev))
+		return
+	if ev.t in ["hit", "burn_tick"]:
+		_fx_handled[int(ev.target)] = true
+	var start := maxf(now, _fx_cursor)
+	var step: float = { "hit": 0.11, "burn": 0.06, "detonate": 0.3, "burn_tick": 0.14 }.get(ev.t, 0.1)
+	_fx_cursor = start + step
+	if start - now < 0.01:
+		_play_fx(ev)
+	else:
+		get_tree().create_timer(start - now).timeout.connect(func(): _play_fx(ev))
+
+
+func _play_fx(ev: Dictionary) -> void:
+	var i: int = int(ev.get("target", -1))
+	if i < 0 or i >= enemy_views.size() or not is_instance_valid(enemy_views[i]):
+		return
+	var v = enemy_views[i]
+	var at: Vector2 = v.center_pos()
+	match ev.t:
+		"hit":
+			var n: int = int(ev.amount)
+			if n <= 0:
+				if int(ev.get("blocked", 0)) > 0:
+					_float_text("格挡", at + Vector2(0, 30), Art.BLUE, 26)
+				return
+			# 数字越大字越大、颜色越往金色走，震屏也越重
+			var size: int = clampi(36 + int(n * 1.2), 36, 116)
+			var col: Color = Color("ff5a4a") if n < 12 else (Color("ff8a2a") if n < 30 else Art.GOLD)
+			_float_text(str(n), at + Vector2(0, -10), col, size)
+			v.hit_flash()
+			_shake(minf(3.0 + n * 0.3, 22.0))
+		"burn":
+			_float_text("+%d 燃烧" % int(ev.amount), at + Vector2(0, -70), Color("ffa040"), 24)
+		"burn_tick":
+			_float_text(str(int(ev.amount)), at, Color("ff8a2a"), clampi(32 + int(ev.amount), 32, 80))
+			v.hit_flash()
+		"detonate":
+			_explode(at, int(ev.layers))
+
+
+## 引爆：火焰图标炸开 + 全屏闪一下橙光 + 重震屏，层数越多越猛
+func _explode(at: Vector2, layers: int) -> void:
+	var power := clampf(layers / 15.0, 0.4, 2.0)
+	var boom := TextureRect.new()
+	boom.texture = Art.tex("icons/burn")
+	boom.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	boom.size = Vector2(120, 120)
+	boom.pivot_offset = Vector2(60, 60)
+	boom.position = at - Vector2(60, 60)
+	boom.scale = Vector2(0.3, 0.3)
+	boom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fx_layer.add_child(boom)
+	var tw: Tween = boom.create_tween().set_parallel()
+	tw.tween_property(boom, "scale", Vector2.ONE * (1.6 + power * 1.2), 0.35).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	tw.tween_property(boom, "modulate:a", 0.0, 0.35).set_delay(0.12)
+	tw.chain().tween_callback(boom.queue_free)
+	var flash := ColorRect.new()
+	flash.color = Color(1.0, 0.55, 0.15, 0.18 + 0.12 * power)
+	flash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fx_layer.add_child(flash)
+	var ft: Tween = flash.create_tween()
+	ft.tween_property(flash, "modulate:a", 0.0, 0.3)
+	ft.tween_callback(flash.queue_free)
+	_float_text("引爆 %d 层！" % layers, at + Vector2(0, -90), Art.GOLD, 30)
+	_shake(10.0 + 8.0 * power)
+
+
+func _refresh_heat() -> void:
+	var d: int = battle.turn_damage
+	heat_label.visible = d > 0 and battle.result == ""
+	if d == _heat_prev:
+		return
+	var grew := d > _heat_prev
+	_heat_prev = d
+	if d <= 0:
+		return
+	heat_label.text = "本回合 %d 伤害" % d
+	heat_label.add_theme_font_size_override("font_size", clampi(26 + d / 3, 26, 60))
+	heat_label.add_theme_color_override("font_color", Color.WHITE.lerp(Color("ff8a2a"), clampf(d / 60.0, 0.0, 1.0)).lerp(Art.GOLD, clampf((d - 60) / 60.0, 0.0, 1.0)))
+	if grew:
+		_pulse(heat_label, 1.25)
+
+
+func _show_combo(ev: Dictionary) -> void:
+	if not is_instance_valid(combo_banner):
+		return
+	var fresh: bool = not _discovered.has(ev.id)
+	if fresh:
+		_discovered[ev.id] = true
+		_save_discovered()
+	(combo_banner.get_node("Name") as Label).text = "「%s」" % ev.name
+	(combo_banner.get_node("Text") as Label).text = ev.text
+	var also: Array = ev.get("also", [])
+	(combo_banner.get_node("Also") as Label).text = "同时触发：" + "、".join(also.map(func(n): return "「%s」" % n)) if also.size() > 0 else ""
+	for cid in ev.get("ids", []):
+		if not _discovered.has(cid):
+			_discovered[cid] = true
+			fresh = true
+	if fresh:
+		_save_discovered()
+	combo_banner.get_node("New").visible = fresh
+	combo_banner.get_node("NewBg").visible = fresh
+	combo_banner.visible = true
+	combo_banner.modulate.a = 0.0
+	combo_banner.scale = Vector2(1.5, 1.5)
+	var tw: Tween = combo_banner.create_tween()
+	tw.tween_property(combo_banner, "modulate:a", 1.0, 0.12)
+	tw.parallel().tween_property(combo_banner, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.9)
+	tw.tween_property(combo_banner, "modulate:a", 0.0, 0.2)
+	tw.tween_callback(func(): combo_banner.visible = false)
+	_shake(8.0)
+
+
+func _load_discovered() -> void:
+	if FileAccess.file_exists(DISCOVERED_PATH):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(DISCOVERED_PATH))
+		if d is Dictionary:
+			_discovered = d
+
+
+func _save_discovered() -> void:
+	var f := FileAccess.open(DISCOVERED_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(_discovered))
 
 
 # ---------------------------------------------------------------- 查看牌堆

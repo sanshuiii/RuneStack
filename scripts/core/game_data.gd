@@ -11,6 +11,7 @@ var run: Dictionary
 var tutorial: Dictionary
 var events: Dictionary
 var cards: Dictionary    # 预制卡池
+var combos: Dictionary   # 命名组合
 
 
 static func load_all(dir := "res://data") -> RefCounted:
@@ -24,6 +25,7 @@ static func load_all(dir := "res://data") -> RefCounted:
 	d.tutorial = _read(dir + "/tutorial.json")
 	d.events = _read(dir + "/events.json")
 	d.cards = _read(dir + "/cards.json")
+	d.combos = _read(dir + "/combos.json")
 	return d
 
 
