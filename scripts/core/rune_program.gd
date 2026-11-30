@@ -160,7 +160,7 @@ static func program_text(data, card) -> String:
 static func preview_text(data, card, battle = null) -> String:
 	var frame: Dictionary = data.frames[card.frame_id]
 	var prog := program_of(data, card)
-	var lines: Array = ["%s（%s框 · %d 费 · %d 槽）" % [card.display_name(data), frame.name, int(frame.cost), int(frame.slots)]]
+	var lines: Array = ["%s（%s框 · %d 费 · %d 槽）" % [card.display_name(data), frame.name, int(frame.cost), card.slot_count(data)]]
 	if frame.get("trait_text", "") != "":
 		lines.append("特性：" + frame.trait_text)
 	if card.sealed:

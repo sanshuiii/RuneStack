@@ -237,9 +237,13 @@ func _refresh() -> void:
 	canvas.rings = rings
 	canvas.queue_redraw()
 
-	workshop_button.text = "编程台（背包 %d%s）" % [run.rune_bag.size(), "，这里可以拆" if run.can_unsocket() else ""]
+	workshop_button.text = "编程台（背包 %d）" % run.rune_bag.size()
 	workshop_button.disabled = run.result != ""
 	var deck_lines: Array = []
+	for d in run.codex:
+		var c = Card.from_dict(d)
+		deck_lines.append("[color=#ffcf5a]★[/color] [b]%s[/b] [color=#ffcf5a]法典 · %d 费 · %d/%d 槽[/color]\n    %s" % [
+			c.display_name(data), int(data.frames[c.frame_id].cost), c.runes.size(), c.slot_count(data), Art.program_bbcode(data, c, RP.program_text(data, c))])
 	for d in run.deck:
 		var c = Card.from_dict(d)
 		var kind := Art.card_kind(data, c)
@@ -257,7 +261,7 @@ func _on_node(id: String) -> void:
 		"combat", "elite", "boss":
 			_start_battle(id)
 		"treasure":
-			_show_reward("宝箱：选一个空卡框，另送一个符文")
+			_show_reward("宝箱：选一个高级符文，另送一个符文")
 		"rest":
 			_show_rest()
 		"shop":
@@ -277,7 +281,7 @@ func _open_battle(id: String) -> void:
 	battle_ui.data = data
 	battle_ui.run_mode = true
 	add_child(battle_ui)
-	battle_ui.start_run_battle(run.encounter_for(id), run.deck, run.hp)
+	battle_ui.start_run_battle(run.encounter_for(id), run.deck, run.hp, run.codex)
 	battle_ui.finished.connect(_on_battle_finished)
 
 
@@ -299,7 +303,7 @@ func _close_battle(result: String, hp: int) -> void:
 		_show_end("通关！", "剩余生命 %d，牌组 %d 张" % [run.hp, run.deck.size()], true)
 	else:
 		var elite: bool = run.node(run.current).type == "elite"
-		_show_reward("精英战胜利：选一个高级符文或一个空卡框" if elite else "战斗胜利：选一个符文放进背包")
+		_show_reward("精英战胜利：选一个高级符文" if elite else "战斗胜利：选一张卡加入牌组")
 
 
 # ---------------------------------------------------------------- 弹层：奖励 / 休息 / 结束
@@ -341,6 +345,11 @@ func _show_reward(title: String) -> void:
 		gg.add_child(Art.label("+%d 金币" % run.last_gold_gain, 20, Art.GOLD, Art.font_bold()))
 		overlay_box.add_child(gg)
 		run.last_gold_gain = 0
+	for note in run.bonus_notes:
+		var nl := Art.label("★ " + note, 19, Art.GOLD, Art.font_bold(), 4)
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		overlay_box.add_child(nl)
+	run.bonus_notes = []
 	var gift = run.bonus_rune()
 	if gift != null:
 		run.rune_bag.append(gift)
@@ -355,7 +364,11 @@ func _show_reward(title: String) -> void:
 	row.add_theme_constant_override("separation", 18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	overlay_box.add_child(row)
-	for opt in run.reward_options():
+	var opts: Array = run.reward_options()
+	for opt in opts:
+		if opt.type == "card":
+			row.add_child(_card_choice(opt))
+			continue
 		var b := Art.choice_button(Vector2(250, 250))
 		var v := VBoxContainer.new()
 		v.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -370,12 +383,8 @@ func _show_reward(title: String) -> void:
 		icon_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		v.add_child(icon_holder)
 		var desc := ""
-		if opt.type == "rune":
-			icon_holder.add_child(Art.rune_chip(data, opt.rune, 84))
-			desc = _rune_desc(opt.rune)
-		else:
-			icon_holder.add_child(Art.icon("ui/frame_card", 96))
-			desc = "空卡框\n" + _frame_desc(opt.frame)
+		icon_holder.add_child(Art.rune_chip(data, opt.rune, 84))
+		desc = _rune_desc(opt.rune)
 		var lines := desc.split("\n", true, 1)
 		var head := Art.label(lines[0], 18, Art.GOLD, Art.font_bold(), 4)
 		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -392,13 +401,40 @@ func _show_reward(title: String) -> void:
 			run.take(opt)
 			_hide_overlay())
 		row.add_child(b)
-	overlay_box.add_child(_dim_hint("拿到的符文进背包，随时点右上角「编程台」镶到卡上。"))
+	var has_card: bool = opts.any(func(o): return o.type == "card")
+	overlay_box.add_child(_dim_hint("新卡拿到就能打，符文是固定的。" if has_card else "拿到的符文进背包，随时点右上角「编程台」镶到法典卡上。"))
 	var skip := Button.new()
 	skip.text = "跳过"
 	skip.custom_minimum_size = Vector2(140, 0)
 	skip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	skip.pressed.connect(_hide_overlay)
 	overlay_box.add_child(skip)
+
+
+const RARITY_NAME := { "common": "普通", "uncommon": "罕见", "rare": "稀有" }
+
+
+## 奖励里的一张预制卡：直接画出卡面，鼠标停上去看预览
+func _card_choice(opt: Dictionary) -> Button:
+	var b := Art.choice_button(Vector2(220, 330))
+	var c = Card.from_dict(opt.card)
+	var cv = CardView.new()
+	cv.setup(data, c)
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cv.pivot_offset = Vector2.ZERO
+	cv.position = Vector2(20, 16)
+	b.add_child(cv)
+	var rl := Art.label(RARITY_NAME.get(opt.card.get("rarity", ""), ""), 15, Art.GOLD, Art.font_bold(), 3)
+	rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rl.position = Vector2(0, 290)
+	rl.size = Vector2(220, 24)
+	rl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(rl)
+	b.tooltip_text = RP.preview_text(data, c)
+	b.pressed.connect(func():
+		run.take(opt)
+		_hide_overlay())
+	return b
 
 
 func _rune_desc(r: Dictionary) -> String:
@@ -416,8 +452,8 @@ func _frame_desc(fid: String) -> String:
 
 func _show_workshop() -> void:
 	_clear_overlay("编程台")
-	overlay_box.add_child(_dim_hint("把背包里的符文镶进卡里，调整顺序。符文从左到右执行，就像一小段程序。"))
-	ws_card = clampi(ws_card, 0, run.deck.size() - 1)
+	overlay_box.add_child(_dim_hint("把背包里的符文镶进法典卡，调整顺序。符文从左到右执行，就像一小段程序。其他卡是固定的。"))
+	ws_card = clampi(ws_card, 0, run.codex.size() - 1)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
 	overlay_box.add_child(row)
@@ -431,8 +467,8 @@ func _show_workshop() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 4)
 	scroll.add_child(list)
-	for i in run.deck.size():
-		var c = Card.from_dict(run.deck[i])
+	for i in run.codex.size():
+		var c = Card.from_dict(run.codex[i])
 		var b := Art.row_button(Vector2(284, 58), i == ws_card)
 		var rt := RichTextLabel.new()
 		rt.bbcode_enabled = true
@@ -444,7 +480,7 @@ func _show_workshop() -> void:
 		rt.offset_right = -10
 		rt.add_theme_font_size_override("normal_font_size", 14)
 		rt.add_theme_font_size_override("bold_font_size", 16)
-		rt.text = "[b]%s[/b]  [color=#a89c8a]%d/%d 槽[/color]\n%s" % [c.display_name(data), c.runes.size(), int(data.frames[c.frame_id].slots),
+		rt.text = "[b]%s[/b]  [color=#a89c8a]%d/%d 槽[/color]\n%s" % [c.display_name(data), c.runes.size(), c.slot_count(data),
 			Art.program_bbcode(data, c, RP.program_text(data, c))]
 		b.add_child(rt)
 		var idx: int = i
@@ -459,7 +495,7 @@ func _show_workshop() -> void:
 	mid.custom_minimum_size = Vector2(470, 0)
 	mid.add_theme_constant_override("separation", 10)
 	row.add_child(mid)
-	var card: Dictionary = run.deck[ws_card]
+	var card: Dictionary = run.codex[ws_card]
 	var c2 = Card.from_dict(card)
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 16)
@@ -473,7 +509,7 @@ func _show_workshop() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(right)
 	right.add_child(Art.label("符文槽（点一个选中）", 16, Art.DIM))
-	var slots: int = int(data.frames[card.frame].slots)
+	var slots: int = int(card.slots)
 	var slot_row := HFlowContainer.new()
 	slot_row.add_theme_constant_override("h_separation", 4)
 	right.add_child(slot_row)
@@ -524,13 +560,13 @@ func _show_workshop() -> void:
 		ws_slot = -1
 		_show_workshop())
 	right.add_child(un)
-	var tip := Art.label("点背包里的符文镶进去：选中了格子就插在它前面，否则放到最后。镶进去的符文只有在休息、宝箱、商店节点才能拆下来。", 14, Art.DIM)
+	var tip := Art.label("点背包里的符文镶进去：选中了格子就插在它前面，否则放到最后。精英战和篝火可以给法典卡加槽。", 14, Art.DIM)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.custom_minimum_size.x = 270
 	right.add_child(tip)
 
 	var no_room: bool = run.free_slots(ws_card) <= 0
-	mid.add_child(Art.label("背包（%d）%s" % [run.rune_bag.size(), "　这张卡没有空槽了" if no_room else ""], 17, Art.GOLD, Art.font_bold()))
+	mid.add_child(Art.label("背包（%d）%s" % [run.rune_bag.size(), "　这张法典卡没有空槽了" if no_room else ""], 17, Art.GOLD, Art.font_bold()))
 	var bag_scroll := ScrollContainer.new()
 	bag_scroll.custom_minimum_size = Vector2(470, 150)
 	bag_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -605,9 +641,23 @@ func _show_rest() -> void:
 	heal_box.add_child(_dim_hint("最大生命的 %d%%" % int(data.run.rest.heal_percent)))
 
 	# 2. 强化
-	var up_box := _rest_column(row, "rest_upgrade", "强化一张卡")
-	up_box.add_child(_dim_hint("它的每个符文 +1 级"))
+	var up_box := _rest_column(row, "rest_upgrade", "强化")
+	up_box.add_child(_dim_hint("法典卡 +1 槽，或一张卡的每个符文 +1 级"))
 	var up_list := _rest_list(up_box)
+	for i in run.codex.size():
+		var cd: Dictionary = run.codex[i]
+		var eb := Art.row_button(Vector2(0, 40))
+		eb.text = "★ %s：%d 槽 → %d 槽" % [cd.name, int(cd.slots), int(cd.slots) + 1]
+		eb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		eb.add_theme_font_size_override("font_size", 15)
+		eb.disabled = not run.can_expand(i)
+		if eb.disabled:
+			eb.text = "★ %s：槽位已满（%d）" % [cd.name, int(cd.slots)]
+		var ci: int = i
+		eb.pressed.connect(func():
+			run.expand_codex(ci)
+			_hide_overlay())
+		up_list.add_child(eb)
 	for i in run.upgrade_candidates():
 		var c = Card.from_dict(run.deck[i])
 		var b := _rest_card_button(c)
@@ -625,7 +675,7 @@ func _show_rest() -> void:
 		for i in run.deck.size():
 			var c = Card.from_dict(run.deck[i])
 			var b := _rest_card_button(c)
-			b.tooltip_text = "%s框 · %d 槽" % [data.frames[c.frame_id].name, int(data.frames[c.frame_id].slots)]
+			b.tooltip_text = "%s框 · %d 槽" % [data.frames[c.frame_id].name, c.slot_count(data)]
 			b.disabled = not run.can_remove_card()
 			var idx: int = i
 			b.pressed.connect(func():
@@ -928,7 +978,7 @@ func _show_shop() -> void:
 	head.add_child(Art.icon("icons/gold", 34))
 	head.add_child(Art.label("%d 金币" % run.gold, 22, Art.GOLD, Art.font_num(), 6))
 	overlay_box.add_child(head)
-	overlay_box.add_child(_dim_hint("每件只能买一次。在商店也可以打开编程台拆符文。"))
+	overlay_box.add_child(_dim_hint("每件只能买一次。符文镶到法典卡上，卡买了直接进牌组。"))
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -954,8 +1004,19 @@ func _show_shop() -> void:
 			ic.add_child(Art.rune_chip(data, item.rune, 64))
 			desc = _rune_desc(item.rune)
 		else:
-			ic.add_child(Art.icon("ui/frame_card", 72))
-			desc = "空卡框\n" + _frame_desc(item.frame)
+			var holder := Control.new()
+			holder.custom_minimum_size = Vector2(CardView.W * 0.6, CardView.H * 0.6)
+			holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var cc = Card.from_dict(item.card)
+			var cv = CardView.new()
+			cv.setup(data, cc)
+			cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			cv.pivot_offset = Vector2.ZERO
+			cv.scale = Vector2(0.6, 0.6)
+			holder.add_child(cv)
+			ic.add_child(holder)
+			b.tooltip_text = RP.preview_text(data, cc)
+			desc = "%s　%s" % [item.card.name, RARITY_NAME.get(item.card.get("rarity", ""), "")]
 		var lines := desc.split("\n", true, 1)
 		var name_l := Art.label(lines[0], 15, Art.GOLD, Art.font_bold(), 3)
 		name_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

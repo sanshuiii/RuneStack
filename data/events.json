@@ -1,5 +1,5 @@
 {
-  "_说明": "随机事件。每个事件有若干选项，每个选项是一串效果（按顺序执行）。cost_gold / cost_hp 是前提：不够就不能选。效果类型：gold 金币，hp 生命（负数是扣），max_hp 最大生命，rune 随机符文（level 额外等级），upgrade_random 随机强化一张卡，frame 随机空卡框，curse 往牌组加诅咒，gamble 按概率得金币，unsocket 本节点允许拆符文，fight 打一场普通战斗（赢了照常拿奖励）。",
+  "_说明": "随机事件。每个事件有若干选项，每个选项是一串效果（按顺序执行）。cost_gold / cost_hp 是前提：不够就不能选。效果类型：gold 金币，hp 生命（负数是扣），max_hp 最大生命，rune 随机符文（level 额外等级），upgrade_random 随机强化一张卡，card 随机一张预制卡，curse 往牌组加诅咒，gamble 按概率得金币，unsocket 本节点允许拆符文，fight 打一场普通战斗（赢了照常拿奖励）。",
   "events": {
     "rune_chest": {
       "name": "遗落的符文匣",
@@ -34,10 +34,10 @@
       ]
     },
     "odd_frame": {
-      "name": "古怪的卡框",
-      "text": "一个做工精良的空卡框插在树干上，周围的草全枯了。",
+      "name": "古怪的卡",
+      "text": "一张刻满符文的卡插在树干上，周围的草全枯了。",
       "options": [
-        { "label": "拔下来带走", "result": "你得到一个空卡框，但有什么东西跟着你回来了。", "effects": [ { "type": "frame" }, { "type": "curse" } ] },
+        { "label": "拔下来带走", "result": "你得到一张新卡，但有什么东西跟着你回来了。", "effects": [ { "type": "card" }, { "type": "curse" } ] },
         { "label": "别碰它", "result": "你绕开了那棵树。", "effects": [] }
       ]
     },

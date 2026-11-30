@@ -22,6 +22,9 @@ var draw_pile: Array = []     # 末尾是牌堆顶
 var hand: Array = []
 var discard_pile: Array = []
 var exhaust_pile: Array = []  # 烧毁区：本场战斗不再回来（除非「回收」）
+# 法典栏：法典卡不进牌堆，常驻在这里，每张每回合能打一次
+var codex: Array = []
+var codex_used: Array = []    # 和 codex 一一对应：本回合打过没有
 
 var energy := 0
 var load_meter := 0
@@ -41,7 +44,8 @@ var backlash_count := 0
 var steps := 0
 
 
-func setup(p_data, encounter_id := "", deck: Array = [], seed_value: int = -1, player_hp: int = -1) -> void:
+## codex_cards：法典卡（字典数组）；不传就用 run.json 里开局那张
+func setup(p_data, encounter_id := "", deck: Array = [], seed_value: int = -1, player_hp: int = -1, codex_cards = null) -> void:
 	data = p_data
 	if seed_value >= 0:
 		rng.seed = seed_value
@@ -63,6 +67,15 @@ func setup(p_data, encounter_id := "", deck: Array = [], seed_value: int = -1, p
 		e.intents = def.intents
 		e.passives = def.get("passives", {})
 		enemies.append(e)
+
+	if codex_cards == null:
+		codex_cards = [data.run.codex.start]
+	codex.clear()
+	for d in codex_cards:
+		codex.append(Card.from_dict(d))
+	codex_used = []
+	codex_used.resize(codex.size())
+	codex_used.fill(false)
 
 	draw_pile.clear()
 	hand.clear()
@@ -96,6 +109,7 @@ func start_player_turn() -> void:
 	player.block = 0
 	load_meter = max(0, load_meter - int(data.config.load_decay_per_turn))
 	played_this_turn = 0
+	codex_used.fill(false)
 	board_fires = {}
 	turn_damage = 0
 	last_damage = 0
@@ -135,6 +149,25 @@ func can_play(hand_index: int) -> bool:
 var board_fires := {}   # 「敌人倒下时」这类随时可能发生的战局触发，本回合每张卡每段已触发几次
 
 
+func can_play_codex(i: int) -> bool:
+	if result != "" or i < 0 or i >= codex.size() or codex_used[i]:
+		return false
+	return energy >= int(data.frames[codex[i].frame_id].cost)
+
+
+## 打出法典栏里第 i 张：和普通卡一样结算，只是不离开法典栏，本回合不能再打
+func play_codex(i: int, target_index: int) -> bool:
+	if not can_play_codex(i):
+		return false
+	var card = codex[i]
+	energy -= int(data.frames[card.frame_id].cost)
+	codex_used[i] = true
+	_resolve(card, target_index)
+	_check_result()
+	_emit_changed()
+	return true
+
+
 func play_card(hand_index: int, target_index: int) -> bool:
 	if not can_play(hand_index):
 		return false
@@ -142,6 +175,21 @@ func play_card(hand_index: int, target_index: int) -> bool:
 	var frame: Dictionary = data.frames[card.frame_id]
 	energy -= int(frame.cost)
 	hand.remove_at(hand_index)
+	if not _resolve(card, target_index):
+		_emit_changed()
+		return true
+	match frame.get("trait", ""):
+		"oneshot": _exhaust(card)
+		"loop": draw_pile.append(card)
+		_: discard_pile.append(card)
+	_check_result()
+	_emit_changed()
+	return true
+
+
+## 结算一张卡（手牌或法典）。返回 false 表示这张卡已经被处理掉了（诅咒：直接烧毁）。
+func _resolve(card, target_index: int) -> bool:
+	var frame: Dictionary = data.frames[card.frame_id]
 	steps = 0
 	var played_before := played_this_turn
 	add_log("打出「%s」" % card.display_name(data))
@@ -149,8 +197,7 @@ func play_card(hand_index: int, target_index: int) -> bool:
 	if frame.get("trait", "") == "curse":
 		played_this_turn += 1
 		_exhaust(card)
-		_emit_changed()
-		return true
+		return false
 
 	var target = enemies[target_index] if target_index >= 0 and target_index < enemies.size() else null
 	if target == null or not target.is_alive():
@@ -190,13 +237,6 @@ func play_card(hand_index: int, target_index: int) -> bool:
 	if frame.get("trait", "") == "opener" and played_before == 0:
 		add_log("先手：抽 1 张")
 		draw(1)
-
-	match frame.get("trait", ""):
-		"oneshot": _exhaust(card)
-		"loop": draw_pile.append(card)
-		_: discard_pile.append(card)
-	_check_result()
-	_emit_changed()
 	return true
 
 
@@ -426,8 +466,8 @@ func preview_turn_end_block() -> int:
 
 
 func _run_board(event: String) -> void:
-	for card in hand.duplicate():
-		if result != "" or not hand.has(card):
+	for card in codex + hand.duplicate():
+		if result != "" or not (hand.has(card) or codex.has(card)):
 			continue
 		var prog: Dictionary = RP.program_of(data, card)
 		var frame: Dictionary = data.frames[card.frame_id]
@@ -601,6 +641,8 @@ func clone() -> RefCounted:
 	b.hand = _copy_cards(hand, cmap)
 	b.discard_pile = _copy_cards(discard_pile, cmap)
 	b.exhaust_pile = _copy_cards(exhaust_pile, cmap)
+	b.codex = _copy_cards(codex, cmap)
+	b.codex_used = codex_used.duplicate()
 	b.energy = energy
 	b.load_meter = load_meter
 	b.turn = turn

@@ -18,7 +18,7 @@ static func play_turn(b) -> void:
 		var move: Array = best_move(b)
 		if move.is_empty():
 			break
-		b.play_card(move[0], move[1])
+		do_move(b, move)
 	if b.result == "":
 		b.end_turn()
 
@@ -46,8 +46,25 @@ static func best_move(b) -> Array:
 	return [] if best.is_empty() else best.move
 
 
+## move = [下标, 目标] 打手牌；[下标, 目标, "codex"] 打法典栏
+static func do_move(b, move: Array) -> void:
+	if move.size() > 2:
+		b.play_codex(move[0], move[1])
+	else:
+		b.play_card(move[0], move[1])
+
+
 static func _candidates(b) -> Array:
 	var out: Array = []
+	for i in b.codex.size():
+		if not b.can_play_codex(i):
+			continue
+		for t in b.enemies.size():
+			if not b.enemies[t].is_alive():
+				continue
+			var c = b.clone()
+			c.play_codex(i, t)
+			out.append({ "move": [i, t, "codex"], "score": evaluate(c), "state": c })
 	for i in b.hand.size():
 		if not b.can_play(i):
 			continue

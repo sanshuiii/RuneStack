@@ -20,7 +20,7 @@ static func play(data, seed_value: int) -> RefCounted:
 			"combat", "elite", "boss":
 				var b = Battle.new()
 				b.quiet = true
-				b.setup(data, run.encounter_for(id), run.deck, seed_value * 100 + guard, run.hp)
+				b.setup(data, run.encounter_for(id), run.deck, seed_value * 100 + guard, run.hp, run.codex)
 				AI.play_battle(b)
 				run.after_battle(b.result, b.player.hp, { "turns": b.turn, "backlash": b.backlash_count })
 				if run.result == "":
@@ -37,7 +37,7 @@ static func play(data, seed_value: int) -> RefCounted:
 				if res.fight:
 					var b = Battle.new()
 					b.quiet = true
-					b.setup(data, run.encounter_for(id), run.deck, seed_value * 100 + guard, run.hp)
+					b.setup(data, run.encounter_for(id), run.deck, seed_value * 100 + guard, run.hp, run.codex)
 					AI.play_battle(b)
 					run.after_battle(b.result, b.player.hp, { "turns": b.turn, "backlash": b.backlash_count })
 					if run.result == "":
@@ -45,6 +45,9 @@ static func play(data, seed_value: int) -> RefCounted:
 			"rest":
 				if run.hp < run.max_hp * 0.7:
 					run.rest_heal()
+				elif run.smallest_codex() >= 0:
+					run.expand_codex(run.smallest_codex())
+					_auto_socket(run)
 				elif _empty_card(run) >= 0 and run.can_remove_card():
 					run.remove_card(_empty_card(run))
 				else:
@@ -75,11 +78,17 @@ static func _pick_node(run, opts: Array) -> String:
 	return best
 
 
-## 拿奖励并自动镶嵌（很笨的策略：效果放进有空槽的卡末尾，修饰插在第一个效果前，其余留在背包）
+## 拿奖励并自动镶嵌（很笨的策略：效果放进有空槽的法典卡末尾，修饰插在第一个效果前，其余留在背包）
+## 预制卡按稀有度挑（稀有 > 罕见 > 普通）
 static func _take_reward(run) -> void:
 	var opts: Array = run.reward_options()
 	if not opts.is_empty():
-		run.take(opts[0])
+		var rank := { "rare": 3, "uncommon": 2, "common": 1 }
+		var best: Dictionary = opts[0]
+		for o in opts:
+			if o.type == "card" and best.type == "card" and int(rank.get(o.card.rarity, 0)) > int(rank.get(best.card.rarity, 0)):
+				best = o
+		run.take(best)
 	var extra = run.bonus_rune()
 	if extra != null:
 		run.rune_bag.append(extra)
@@ -107,10 +116,10 @@ static func _auto_socket(run) -> void:
 		var cat: String = run.data.runes[r.id].cat
 		var placed := false
 		if cat == "effect" or cat == "modifier":
-			for ci in run.deck.size():
+			for ci in run.codex.size():
 				if run.free_slots(ci) <= 0:
 					continue
-				var runes: Array = run.deck[ci].runes
+				var runes: Array = run.codex[ci].runes
 				if cat == "effect":
 					placed = run.socket(ci, i, -1)
 				else:
@@ -127,8 +136,9 @@ static func _auto_socket(run) -> void:
 			i += 1
 
 
+## 牌组里最该烧的卡：诅咒
 static func _empty_card(run) -> int:
 	for i in run.deck.size():
-		if run.deck[i].runes.is_empty():
+		if run.deck[i].frame == "curse" or run.deck[i].runes.is_empty():
 			return i
 	return -1

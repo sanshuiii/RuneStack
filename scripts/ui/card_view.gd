@@ -15,6 +15,7 @@ signal hovered(on: bool)
 var playable := true
 var dim_label: Label
 var glow: Panel
+var used_mark: Control   # 法典卡：本回合已用
 
 
 func setup(data, card, show_cost := true) -> void:
@@ -86,7 +87,7 @@ func setup(data, card, show_cost := true) -> void:
 	add_child(prog)
 
 	# 底部：卡框名 · 槽位
-	var foot := "%s框 · %d/%d 槽" % [frame.name, card.runes.size(), int(frame.slots)]
+	var foot := "%s框 · %d/%d 槽" % [frame.name, card.runes.size(), card.slot_count(data)]
 	if String(frame.get("trait_text", "")) != "":
 		tooltip_text = "%s框特性：%s" % [frame.name, frame.trait_text]
 	dim_label = Art.label(foot, 11, Art.DIM)
@@ -115,6 +116,39 @@ func setup(data, card, show_cost := true) -> void:
 		sl.position = Vector2(0, 100)
 		add_child(sl)
 
+	if card.is_codex(data):
+		# 法典卡：金色描边 + 顶上一条「法典」缎带，一眼和普通卡分开
+		var border := Panel.new()
+		var bsb := StyleBoxFlat.new()
+		bsb.bg_color = Color(0, 0, 0, 0)
+		bsb.border_color = Art.GOLD
+		bsb.set_border_width_all(4)
+		bsb.set_corner_radius_all(16)
+		border.add_theme_stylebox_override("panel", bsb)
+		border.position = Vector2(4, 4)
+		border.size = Vector2(W - 8, H - 8)
+		border.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(border)
+		var tag := Art.label("法典", 13, Art.OUTLINE, Art.font_bold(), 0)
+		var tag_bg := ColorRect.new()
+		tag_bg.color = Art.GOLD
+		tag_bg.position = Vector2(W / 2 - 25, -8)
+		tag_bg.size = Vector2(50, 22)
+		tag_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(tag_bg)
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tag.position = tag_bg.position
+		tag.size = tag_bg.size
+		add_child(tag)
+		used_mark = Control.new()
+		used_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		used_mark.visible = false
+		add_child(used_mark)
+		var ul := Art.title("已用", 34, Art.DIM)
+		ul.size = Vector2(W, 50)
+		ul.position = Vector2(0, 92)
+		used_mark.add_child(ul)
+
 	mouse_entered.connect(func(): hovered.emit(true))
 	mouse_exited.connect(func(): hovered.emit(false))
 
@@ -123,6 +157,11 @@ func set_playable(p: bool, show_glow := true) -> void:
 	playable = p
 	modulate = Color.WHITE if p else Color(0.62, 0.6, 0.66)
 	glow.visible = p and show_glow
+
+
+func set_used(u: bool) -> void:
+	if used_mark != null:
+		used_mark.visible = u
 
 
 ## 点了不能打出的卡：左右抖一下

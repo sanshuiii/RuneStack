@@ -32,26 +32,25 @@
 		]
 	},
 	"reward": {
-		"_说明": "每种节点赢了 / 打开后给什么。rune = 符文 N 选 1；frame = 空卡框 N 选 1；extra_rune = 另送 1 个随机符文；bonus_level 是符文额外等级。",
+		"_说明": "每种节点赢了 / 打开后给什么。card_choices = 预制卡 N 选 1（进牌组）；rune_choices = 符文 N 选 1（进背包，镶到法典卡上）；extra_rune = 另送 1 个随机符文；bonus_level 是符文额外等级；codex_slot = 给槽位最少的法典卡 +N 槽；unlock_codex = 还没有第二张法典卡时送一张。",
 		"combat": {
-			"rune_choices": 3,
-			"frame_choices": 0,
+			"card_choices": 3,
+			"rune_choices": 0,
 			"bonus_level": 0,
-			"extra_rune": true,
-			"_备注": "3 个符文选 1 个，另送 1 个随机符文（模拟：只给 3 选 1 时整局通关率 11%，加赠送后回到约 34%）"
+			"extra_rune": true
 		},
 		"elite": {
+			"card_choices": 0,
 			"rune_choices": 3,
-			"frame_choices": 1,
 			"bonus_level": 1,
-			"_备注": "3 个高级符文和 1 个空卡框里选 1 个"
+			"codex_slot": 1,
+			"unlock_codex": true
 		},
 		"treasure": {
-			"rune_choices": 0,
-			"frame_choices": 3,
+			"card_choices": 0,
+			"rune_choices": 3,
 			"bonus_level": 1,
-			"extra_rune": true,
-			"_备注": "3 个空卡框选 1 个，另送 1 个高级符文"
+			"extra_rune": true
 		},
 		"can_skip": true
 	},
@@ -72,11 +71,12 @@
 		"upgrade_choices": 3,
 		"remove_card": true,
 		"min_deck": 5,
-		"_备注": "休息三选一：回血 / 强化一张卡 / 烧掉一张卡（卡上的符文退回背包，牌组不少于 min_deck 张）"
+		"_备注": "休息三选一：回血 / 强化（一张卡的符文 +1 级，或一张法典卡 +1 槽）/ 烧掉一张卡（卡上的符文退回背包，牌组不少于 min_deck 张）"
 	},
 	"workshop": {
-		"_说明": "编程台：地图上随时可以把背包里的符文镶进空槽、调整顺序；只有站在 unsocket_at 列出的节点上才能把符文拆下来。防止开局就把卡全拆了重组。",
+		"_说明": "编程台：只编辑法典卡。unsocket_anytime = 地图上随时都能拆符文（法典卡只有一两张，不会出现开局把整副牌拆光的问题）；否则只有站在 unsocket_at 列出的节点上才能拆。",
 		"anytime": true,
+		"unsocket_anytime": true,
 		"unsocket_at": [
 			"rest",
 			"treasure",
@@ -104,23 +104,65 @@
 		]
 	},
 	"shop": {
-		"_说明": "商店：rune_slots 个符文、frame_slots 个空卡框，每个只能买一次。价格按等级 / 卡框费用，再随机浮动 ±price_jitter。remove_price 是烧掉一张卡的价格，每用一次涨 remove_step。在商店也可以拆符文。",
+		"_说明": "商店：rune_slots 个符文、card_slots 张预制卡，每个只能买一次。符文价格按等级，卡按稀有度，再随机浮动 ±price_jitter。remove_price 是烧掉一张卡的价格，每用一次涨 remove_step。",
 		"rune_slots": 5,
-		"frame_slots": 2,
+		"card_slots": 2,
 		"rune_price": {
 			"1": 45,
 			"2": 70,
 			"3": 100,
 			"4": 130
 		},
-		"frame_price": {
-			"0": 45,
-			"1": 55,
-			"2": 75,
-			"3": 95
+		"card_price": {
+			"common": 45,
+			"uncommon": 70,
+			"rare": 100
 		},
 		"price_jitter": 0.1,
 		"remove_price": 60,
 		"remove_step": 25
+	},
+	"codex": {
+		"_说明": "法典卡：真正编程的地方。start 是开局那张，second 是第一次打赢精英后得到的；max_codex 张数上限，max_slots 每张槽位上限。符文只能镶进法典卡。",
+		"start": {
+			"name": "火之法典",
+			"frame": "codex",
+			"slots": 4,
+			"runes": [
+				{
+					"id": "scorch",
+					"level": 1
+				},
+				{
+					"id": "detonate",
+					"level": 1
+				}
+			]
+		},
+		"second": {
+			"name": "锋之法典",
+			"frame": "codex",
+			"slots": 4,
+			"runes": [
+				{
+					"id": "power",
+					"level": 1
+				},
+				{
+					"id": "heavy",
+					"level": 1
+				}
+			]
+		},
+		"max_codex": 3,
+		"max_slots": 8
+	},
+	"card_pool": {
+		"_说明": "预制卡按稀有度抽的权重",
+		"rarity_weights": {
+			"common": 60,
+			"uncommon": 30,
+			"rare": 10
+		}
 	}
 }

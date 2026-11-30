@@ -15,8 +15,9 @@ var current := ""      # 当前所在节点 id，"" 表示还没出发
 var visited: Array = []
 var hp := 0
 var max_hp := 0
-var deck: Array = []   # 卡牌字典，和 starting_deck.json 同格式
-var rune_bag: Array = []   # 还没镶进卡里的符文 { id, level }
+var deck: Array = []   # 预制卡字典，和 starting_deck.json 同格式；符文固定，不能改
+var codex: Array = []  # 法典卡字典 { name, frame: "codex", slots, runes }；编程台只改它们
+var rune_bag: Array = []   # 还没镶进法典卡的符文 { id, level }
 var result := ""       # "" 进行中 / "win" 通关 / "lose"
 var battles_won := 0
 var history: Array = []   # 每走一个节点记一条：楼层、类型、遭遇、战果、奖励……（存进游玩记录）
@@ -28,6 +29,7 @@ var removes_bought := 0     # 在商店烧过几次牌（每次涨价）
 var event_id := ""          # 当前事件节点抽到的事件
 var events_seen: Array = []
 var event_unsocket := false # 事件「废弃的工坊」：本节点允许拆符文
+var bonus_notes: Array = [] # 精英战的额外奖励（法典扩槽 / 新法典），给奖励界面显示
 
 
 func start(p_data, seed_value: int = -1) -> void:
@@ -42,7 +44,9 @@ func start(p_data, seed_value: int = -1) -> void:
 	max_hp = int(data.config.player_hp)
 	hp = max_hp
 	deck = data.starting_deck.duplicate(true)
+	codex = [data.run.codex.start.duplicate(true)]
 	rune_bag = []
+	bonus_notes = []
 	result = ""
 	battles_won = 0
 	history = []
@@ -128,11 +132,51 @@ func after_battle(battle_result: String, hp_left: int, stats: Dictionary = {}) -
 	last_gold_gain = rng.randi_range(int(span[0]), int(span[1]))
 	gold += last_gold_gain
 	_note("gold", "+%d" % last_gold_gain)
+	_codex_bonus()
+
+
+## 精英战的额外奖励：第一次送第二张法典卡，之后给槽位最少的法典卡 +1 槽
+func _codex_bonus() -> void:
+	bonus_notes = []
+	var cfg: Dictionary = data.run.reward.get(_reward_type(), {})
+	if cfg.get("unlock_codex", false) and codex.size() < 2 and codex.size() < int(data.run.codex.max_codex):
+		codex.append(data.run.codex.second.duplicate(true))
+		bonus_notes.append("得到第二张法典卡：「%s」" % codex[-1].name)
+		_note("codex", codex[-1].name)
+		return
+	for i in int(cfg.get("codex_slot", 0)):
+		var ci := smallest_codex()
+		if ci >= 0:
+			expand_codex(ci)
+			bonus_notes.append("「%s」+1 槽（现在 %d 槽）" % [codex[ci].name, int(codex[ci].slots)])
+
+
+## 槽位最少、还能扩的法典卡；都满了返回 -1
+func smallest_codex() -> int:
+	var best := -1
+	for i in codex.size():
+		if int(codex[i].slots) >= int(data.run.codex.max_slots):
+			continue
+		if best < 0 or int(codex[i].slots) < int(codex[best].slots):
+			best = i
+	return best
+
+
+func can_expand(ci: int) -> bool:
+	return ci >= 0 and ci < codex.size() and int(codex[ci].slots) < int(data.run.codex.max_slots)
+
+
+func expand_codex(ci: int) -> bool:
+	if not can_expand(ci):
+		return false
+	codex[ci].slots = int(codex[ci].slots) + 1
+	_note_list("codex_slot", codex[ci].name)
+	return true
 
 
 ## 奖励选项（见 run.json 的 reward）。每项是：
 ##   { "type": "rune", "rune": {id, level} }  符文，进背包
-##   { "type": "frame", "frame": id }         空卡框，作为一张新卡进牌组
+##   { "type": "card", "card": {...} }        预制卡，进牌组
 ## 宝箱另外白送一个符文，用 bonus_rune() 取。
 ## 事件里打的仗按普通战斗给奖励
 func _reward_type() -> String:
@@ -143,12 +187,26 @@ func _reward_type() -> String:
 func reward_options() -> Array:
 	var cfg: Dictionary = data.run.reward.get(_reward_type(), data.run.reward.combat)
 	var out: Array = []
-	for i in int(cfg.rune_choices):
-		out.append({ "type": "rune", "rune": random_rune(int(cfg.bonus_level)) })
-	var frames: Array = data.frames.keys().filter(func(f): return f != "curse")
-	for i in int(cfg.frame_choices):
-		out.append({ "type": "frame", "frame": frames[rng.randi_range(0, frames.size() - 1)] })
+	for i in int(cfg.get("rune_choices", 0)):
+		out.append({ "type": "rune", "rune": random_rune(int(cfg.get("bonus_level", 0))) })
+	var names: Array = []
+	for i in int(cfg.get("card_choices", 0)):
+		var c: Dictionary = random_card(names)
+		names.append(c.name)
+		out.append({ "type": "card", "card": c })
 	return out
+
+
+## 从预制卡池按稀有度抽一张（avoid：不要和这些名字重复）
+func random_card(avoid: Array = []) -> Dictionary:
+	var GameData = load("res://scripts/core/game_data.gd")
+	for attempt in 20:
+		var rar: String = GameData.weighted_pick(data.run.card_pool.rarity_weights, rng)
+		var pool: Array = data.cards.pool.filter(func(c): return c.rarity == rar and not avoid.has(c.name))
+		if pool.is_empty():
+			continue
+		return pool[rng.randi_range(0, pool.size() - 1)].duplicate(true)
+	return data.cards.pool[rng.randi_range(0, data.cards.pool.size() - 1)].duplicate(true)
 
 
 func bonus_rune():
@@ -166,11 +224,11 @@ func random_rune(bonus := 0) -> Dictionary:
 
 
 func take(option: Dictionary) -> void:
-	_note("took", data.rune_label(option.rune) if option.type == "rune" else data.frames[option.frame].name + "框")
+	_note("took", data.rune_label(option.rune) if option.type == "rune" else option.card.name)
 	if option.type == "rune":
 		rune_bag.append(option.rune.duplicate())
 	else:
-		deck.append({ "frame": option.frame, "runes": [], "name": "" })
+		deck.append(option.card.duplicate(true))
 
 
 func take_card(card: Dictionary) -> void:
@@ -179,27 +237,29 @@ func take_card(card: Dictionary) -> void:
 
 # ---------------------------------------------------------------- 编程台
 
+## 编程台只改法典卡：下面的 card_index 都是 codex 里的下标
 func free_slots(card_index: int) -> int:
-	var c: Dictionary = deck[card_index]
-	return int(data.frames[c.frame].slots) - c.runes.size()
+	var c: Dictionary = codex[card_index]
+	return int(c.slots) - c.runes.size()
 
 
-## 把背包里的符文镶进卡的第 pos 格（pos = -1 表示放到最后）
+## 把背包里的符文镶进法典卡的第 pos 格（pos = -1 表示放到最后）
 func socket(card_index: int, bag_index: int, pos := -1) -> bool:
 	if free_slots(card_index) <= 0 or bag_index < 0 or bag_index >= rune_bag.size():
 		return false
 	var r: Dictionary = rune_bag.pop_at(bag_index)
-	var runes: Array = deck[card_index].runes
+	var runes: Array = codex[card_index].runes
 	if pos < 0 or pos > runes.size():
 		runes.append(r)
 	else:
 		runes.insert(pos, r)
-	_rename(card_index)
 	return true
 
 
 ## 现在能不能拆符文：只有站在休息、宝箱这类节点上才行（run.json 的 workshop.unsocket_at）
 func can_unsocket() -> bool:
+	if data.run.workshop.get("unsocket_anytime", false):
+		return true
 	if current == "":
 		return false
 	return event_unsocket or map.nodes[current].type in data.run.workshop.get("unsocket_at", [])
@@ -209,17 +269,16 @@ func can_unsocket() -> bool:
 func unsocket(card_index: int, pos: int) -> bool:
 	if not can_unsocket():
 		return false
-	var runes: Array = deck[card_index].runes
+	var runes: Array = codex[card_index].runes
 	if pos < 0 or pos >= runes.size():
 		return false
 	rune_bag.append(runes.pop_at(pos))
-	_rename(card_index)
 	return true
 
 
 ## 把卡上第 pos 格的符文往前（-1）或往后（+1）挪一格
 func move_rune(card_index: int, pos: int, delta: int) -> bool:
-	var runes: Array = deck[card_index].runes
+	var runes: Array = codex[card_index].runes
 	var to := pos + delta
 	if pos < 0 or pos >= runes.size() or to < 0 or to >= runes.size():
 		return false
@@ -227,11 +286,6 @@ func move_rune(card_index: int, pos: int, delta: int) -> bool:
 	runes[pos] = runes[to]
 	runes[to] = tmp
 	return true
-
-
-## 随机生成的、或被改过的卡，按效果自动起名（起始牌组的名字保留到第一次改动）
-func _rename(card_index: int) -> void:
-	deck[card_index].name = DeckGen.card_name(data, deck[card_index])
 
 
 ## 休息：二选一
@@ -291,6 +345,9 @@ func to_record() -> Dictionary:
 	for c in deck:
 		var card = load("res://scripts/core/card.gd").from_dict(c)
 		cards.append("%s（%s框）：%s" % [card.display_name(data), data.frames[c.frame].name, RP.program_text(data, card)])
+	for c in codex:
+		var card = load("res://scripts/core/card.gd").from_dict(c)
+		cards.append("%s（法典 · %d 槽）：%s" % [card.display_name(data), int(c.slots), RP.program_text(data, card)])
 	var bag: Array = []
 	for r in rune_bag:
 		bag.append(data.rune_label(r))
@@ -316,10 +373,11 @@ func _make_shop() -> void:
 	for i in int(cfg.rune_slots):
 		var r: Dictionary = random_rune(0)
 		shop.append({ "type": "rune", "rune": r, "price": _jitter(int(cfg.rune_price.get(str(int(r.level)), 130))), "sold": false })
-	var frames: Array = data.frames.keys().filter(func(f): return f != "curse")
-	for i in int(cfg.frame_slots):
-		var f: String = frames[rng.randi_range(0, frames.size() - 1)]
-		shop.append({ "type": "frame", "frame": f, "price": _jitter(int(cfg.frame_price.get(str(int(data.frames[f].cost)), 95))), "sold": false })
+	var names: Array = []
+	for i in int(cfg.card_slots):
+		var c: Dictionary = random_card(names)
+		names.append(c.name)
+		shop.append({ "type": "card", "card": c, "price": _jitter(int(cfg.card_price.get(c.rarity, 70))), "sold": false })
 
 
 func _jitter(price: int) -> int:
@@ -327,7 +385,7 @@ func _jitter(price: int) -> int:
 	return int(round(price * rng.randf_range(1.0 - j, 1.0 + j)))
 
 
-## 买货架上第 i 件：符文进背包，卡框作为一张空卡进牌组
+## 买货架上第 i 件：符文进背包，预制卡进牌组
 func buy(i: int) -> bool:
 	if i < 0 or i >= shop.size():
 		return false
@@ -340,8 +398,8 @@ func buy(i: int) -> bool:
 		rune_bag.append(item.rune.duplicate())
 		_note_list("bought", data.rune_label(item.rune))
 	else:
-		deck.append({ "frame": item.frame, "runes": [], "name": "" })
-		_note_list("bought", data.frames[item.frame].name + "框")
+		deck.append(item.card.duplicate(true))
+		_note_list("bought", item.card.name)
 	return true
 
 
@@ -410,11 +468,10 @@ func choose_event(option_index: int) -> Dictionary:
 				var r: Dictionary = random_rune(int(e.get("level", 0)))
 				rune_bag.append(r)
 				lines.append("得到符文：" + data.rune_label(r))
-			"frame":
-				var frames: Array = data.frames.keys().filter(func(f): return f != "curse")
-				var f: String = frames[rng.randi_range(0, frames.size() - 1)]
-				deck.append({ "frame": f, "runes": [], "name": "" })
-				lines.append("得到空卡框：" + data.frames[f].name + "框")
+			"card", "frame":
+				var c: Dictionary = random_card()
+				deck.append(c)
+				lines.append("得到一张卡：「%s」" % c.name)
 			"curse":
 				deck.append({ "frame": "curse", "runes": [], "name": "诅咒" })
 				lines.append("牌组里多了一张诅咒。")

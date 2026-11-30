@@ -83,10 +83,10 @@ func _ready() -> void:
 
 
 ## 一局模式：由地图界面调用，指定遭遇、牌组和当前生命
-func start_run_battle(p_encounter: String, deck: Array, hp: int) -> void:
+func start_run_battle(p_encounter: String, deck: Array, hp: int, codex = null) -> void:
 	run_mode = true
 	encounter_id = p_encounter
-	run_args = { "deck": deck, "hp": hp }
+	run_args = { "deck": deck, "hp": hp, "codex": codex }
 	encounter_pick.visible = false
 	pick_label.visible = false
 	again_button.text = "继续"
@@ -105,7 +105,7 @@ func _new_battle() -> void:
 	_prev_backlash = 0
 	_draw_delay = 0.35
 	battle.logged.connect(_on_logged)
-	battle.setup(data, encounter_id, run_args.get("deck", []), -1, run_args.get("hp", -1))
+	battle.setup(data, encounter_id, run_args.get("deck", []), -1, run_args.get("hp", -1), run_args.get("codex", null))
 	_build_fighters()
 	_snapshot()
 	battle.changed.connect(_refresh)
@@ -146,7 +146,7 @@ func _build_ui() -> void:
 	top.add_child(top_row)
 	top_label = Art.label("", 20, Art.GOLD, Art.font_title(), 5)
 	top_row.add_child(top_label)
-	var hint := Art.label("点敌人选目标 · 鼠标停在卡上看预览 · 点卡打出", 15, Art.DIM)
+	var hint := Art.label("点敌人选目标 · 鼠标停在卡上看预览 · 点卡打出 · 左边金框是法典卡，每回合各一次", 15, Art.DIM)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top_row.add_child(hint)
@@ -451,8 +451,31 @@ func _mods_text(title: String, mods: Array) -> String:
 	return "[color=#c8bfae]%s[/color] %s" % [title, "、".join(names)]
 
 
+## 屏幕下方一排卡 = 法典栏（左边几张）+ 手牌。下面这几个函数把「第 i 张」翻译成法典或手牌
+func _nc() -> int:
+	return battle.codex.size()
+
+
+func _shown() -> Array:
+	return battle.codex + battle.hand
+
+
+func _card_at(i: int):
+	return battle.codex[i] if i < _nc() else battle.hand[i - _nc()]
+
+
+func _can_at(i: int) -> bool:
+	return battle.can_play_codex(i) if i < _nc() else battle.can_play(i - _nc())
+
+
+func _play_at(i: int) -> bool:
+	return battle.play_codex(i, target_index) if i < _nc() else battle.play_card(i - _nc(), target_index)
+
+
 func _hand_key() -> Array:
 	var key: Array = []
+	for i in battle.codex.size():
+		key.append([battle.codex[i], battle.codex_used[i]])
 	for c in battle.hand:
 		key.append([c, c.sealed, c.runes.size()])
 	return key
@@ -462,11 +485,12 @@ func _refresh_hand() -> void:
 	# 手牌没变（同样的卡、同样的顺序）就只更新「能不能出」，不重建：
 	# 正在飞的发牌动画不会被打断，鼠标悬停也不会闪一下
 	var key := _hand_key()
-	if key == _hand_key_prev and card_views.size() == battle.hand.size():
+	var shown := _shown()
+	if key == _hand_key_prev and card_views.size() == shown.size():
 		for i in card_views.size():
-			card_views[i].set_playable(battle.can_play(i))
-		if hovered_card >= 0 and hovered_card < battle.hand.size():
-			preview_label.text = _preview_bbcode(RuneProgram.preview_text(data, battle.hand[hovered_card], battle))
+			card_views[i].set_playable(_can_at(i))
+		if hovered_card >= 0 and hovered_card < shown.size():
+			preview_label.text = _preview_bbcode(RuneProgram.preview_text(data, shown[hovered_card], battle))
 		return
 	_hand_key_prev = key
 	for c in card_views:
@@ -474,20 +498,22 @@ func _refresh_hand() -> void:
 	card_views.clear()
 	hovered_card = -1
 	preview_panel.visible = false
-	var n: int = battle.hand.size()
+	var n: int = shown.size()
 	var fresh: Array = []
 	for i in n:
 		var cv = CardView.new()
-		cv.setup(data, battle.hand[i])
-		cv.set_playable(battle.can_play(i))
+		cv.setup(data, shown[i])
+		if i < _nc():
+			cv.set_used(battle.codex_used[i])
+		cv.set_playable(_can_at(i))
 		var idx: int = i
 		cv.hovered.connect(func(on): _on_card_hover(idx, on))
 		cv.clicked.connect(func(): _on_card_clicked(idx))
 		hand_layer.add_child(cv)
 		card_views.append(cv)
-		if not _prev_hand.has(battle.hand[i]):
+		if not _prev_hand.has(shown[i]):
 			fresh.append(cv)
-	_prev_hand = battle.hand.duplicate()
+	_prev_hand = shown.duplicate()
 	_layout_hand(false)
 	# 新抽到的牌从左下抽牌堆一张张飞进手里（发牌感）
 	var k := 0
@@ -513,12 +539,14 @@ func _layout_hand(animate := true) -> void:
 	var n := card_views.size()
 	if n == 0:
 		return
-	var spacing := minf(140.0, (HAND_SPAN - CardView.W) / max(1, n - 1))
+	# 法典卡和手牌之间空出一点，看得出是两组
+	var gap := 36.0 if _nc() > 0 and n > _nc() else 0.0
+	var spacing := minf(140.0, (HAND_SPAN - CardView.W - gap) / max(1, n - 1))
 	var mid := (n - 1) / 2.0
 	for i in n:
 		var cv = card_views[i]
 		var off := i - mid
-		var x := 640.0 + off * spacing - CardView.W / 2
+		var x := 640.0 + off * spacing - CardView.W / 2 + (gap / 2 if i >= _nc() else -gap / 2)
 		var y := HAND_BOTTOM - CardView.H + absf(off) * absf(off) * 4.0
 		var rot := deg_to_rad(off * 3.0)
 		var sc := Vector2.ONE
@@ -545,7 +573,7 @@ func _layout_hand(animate := true) -> void:
 func _on_card_hover(idx: int, on: bool) -> void:
 	if on:
 		hovered_card = idx
-		preview_label.text = _preview_bbcode(RuneProgram.preview_text(data, battle.hand[idx], battle))
+		preview_label.text = _preview_bbcode(RuneProgram.preview_text(data, _card_at(idx), battle))
 		preview_panel.visible = true
 		preview_panel.reset_size()
 		_place_preview.call_deferred(idx)
@@ -584,11 +612,16 @@ func _on_card_clicked(idx: int) -> void:
 	if idx >= card_views.size() or battle.result != "":
 		return
 	var cv = card_views[idx]
-	if not battle.can_play(idx):
+	if not _can_at(idx):
 		# 不能出也要有反馈：卡抖一下，说清楚为什么
 		cv.shake()
-		var why := "被封印" if battle.hand[idx].sealed else "能量不足"
-		_float_text(why, cv.position + Vector2(CardView.W / 2, -10), Art.PURPLE if why == "被封印" else Color("ff8a5a"), 26)
+		var why := "能量不足"
+		if idx < _nc():
+			if battle.codex_used[idx]:
+				why = "本回合已用"
+		elif battle.hand[idx - _nc()].sealed:
+			why = "被封印"
+		_float_text(why, cv.position + Vector2(CardView.W / 2, -10), Art.PURPLE if why != "能量不足" else Color("ff8a5a"), 26)
 		if why == "能量不足":
 			_pulse(energy_orb, 0.85)
 			var tw: Tween = energy_label.create_tween()
@@ -597,9 +630,10 @@ func _on_card_clicked(idx: int) -> void:
 			tw.tween_callback(func(): energy_label.add_theme_color_override("font_color", Color.WHITE))
 		return
 	var ghost_pos: Vector2 = cv.position
-	var card = battle.hand[idx]
-	_prev_hand.erase(card)
-	if battle.play_card(idx, target_index):
+	var card = _card_at(idx)
+	if idx >= _nc():
+		_prev_hand.erase(card)
+	if _play_at(idx):
 		_card_ghost(card, ghost_pos)
 
 
@@ -628,8 +662,8 @@ func _on_end_turn() -> void:
 			attackers.append(i)
 	var old_hand: Array = battle.hand.duplicate()
 	var old_pos: Array = []
-	for cv in card_views:
-		old_pos.append(cv.position)
+	for i in range(_nc(), card_views.size()):
+		old_pos.append(card_views[i].position)
 	preview_panel.visible = false
 	_draw_delay = 0.4
 	battle.end_turn()

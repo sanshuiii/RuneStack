@@ -29,6 +29,7 @@ func _init() -> void:
 	test_load_and_backlash(data)
 	test_enemy_passives(data)
 	test_clone_independent(data)
+	test_codex(data)
 	test_ai_battles(data)
 	test_map(data)
 	test_run(data)
@@ -53,7 +54,7 @@ func r(id: String, level := 1) -> Dictionary:
 ## 造一场只有固定手牌的战斗，方便测试
 func make(data, hand_cards: Array, encounter := "e_moss_bone") -> RefCounted:
 	var b = Battle.new()
-	b.setup(data, encounter, [], 1)
+	b.setup(data, encounter, [], 1, -1, [])
 	b.hand.clear()
 	b.draw_pile.clear()
 	b.discard_pile.clear()
@@ -251,30 +252,37 @@ func test_run(data) -> void:
 	run.after_battle("win", 40)
 	check(run.hp == 40, "生命跨战斗保留")
 	var opts: Array = run.reward_options()
-	check(opts.size() == 3 and opts.all(func(o): return o.type == "rune"), "普通战斗：3 个符文选 1")
+	check(opts.size() == 3 and opts.all(func(o): return o.type == "card" and not o.card.runes.is_empty()), "普通战斗：3 张预制卡选 1，都带符文")
+	check(run.bonus_rune() != null, "普通战斗另送 1 个符文")
 	run.take(opts[0])
-	check(run.rune_bag.size() == 1, "选中的符文进背包")
-	run.take({ "type": "frame", "frame": "large" })
-	var ci: int = run.deck.size() - 1
-	check(run.deck.size() == data.starting_deck.size() + 1 and run.deck[ci].runes.is_empty(), "空卡框作为新卡进牌组")
+	check(run.deck.size() == data.starting_deck.size() + 1, "选中的预制卡进牌组")
+	check(run.codex.size() == 1 and int(run.codex[0].slots) == 4 and run.codex[0].runes.size() == 2, "开局 1 张法典卡：4 槽，预装 2 个符文")
+	var ci := 0
+	run.codex[ci].runes = []
 	run.rune_bag = [r("slash"), r("power"), r("on_hit"), r("guard")]
 	run.socket(ci, 0)
 	run.socket(ci, 0, 0)
-	check(RP.program_text(data, Card.from_dict(run.deck[ci])) == "加力 斩击", "编程台：加力插到斩击前面")
+	check(RP.program_text(data, Card.from_dict(run.codex[ci])) == "加力 斩击", "编程台：加力插到斩击前面")
 	run.move_rune(ci, 0, 1)
-	check(run.deck[ci].runes[0].id == "slash", "编程台：调换顺序")
-	check(not run.unsocket(ci, 0) and run.deck[ci].runes.size() == 2, "编程台：战斗节点上不能拆符文")
-	run.map.nodes[run.current].type = "rest"
-	run.unsocket(ci, 0)
-	check(run.deck[ci].runes.size() == 1 and run.rune_bag.size() == 3, "编程台：休息节点可以拆下放回背包")
-	run.map.nodes[run.current].type = "combat"
-	check(run.deck[ci].name == "加力卡" or run.deck[ci].name != "", "改过的卡自动起名")
+	check(run.codex[ci].runes[0].id == "slash", "编程台：调换顺序")
+	check(run.unsocket(ci, 0) and run.codex[ci].runes.size() == 1 and run.rune_bag.size() == 3, "编程台：法典卡随时可以拆，符文回背包")
 	run.rune_bag = [r("slash"), r("slash"), r("slash"), r("slash"), r("slash")]
 	var ok_count := 0
 	for k in 5:
 		if run.socket(ci, 0):
 			ok_count += 1
-	check(ok_count == 4 and run.free_slots(ci) == 0, "槽位满了就不能再镶")
+	check(ok_count == 3 and run.free_slots(ci) == 0, "槽位满了就不能再镶")
+	check(run.expand_codex(ci) and run.free_slots(ci) == 1, "法典扩槽 +1")
+	# 精英：第一次送第二张法典卡，之后扩槽
+	run.map.nodes[run.current].type = "elite"
+	run.after_battle("win", 40)
+	check(run.codex.size() == 2 and not run.bonus_notes.is_empty(), "第一次赢精英：得到第二张法典卡")
+	var before: int = int(run.codex[1].slots)
+	run.after_battle("win", 40)
+	check(run.codex.size() == 2 and int(run.codex[1].slots) == before + 1, "之后赢精英：槽位最少的法典卡 +1 槽")
+	run.map.nodes[run.current].type = "combat"
+	ci = run.deck.size() - 1
+	run.hp = 40
 	check(run.rest_heal() == 18 and run.hp == 58, "休息回复 30% 生命")
 	var n_deck: int = run.deck.size()
 	var n_bag: int = run.rune_bag.size()
@@ -313,7 +321,7 @@ func test_record(data) -> void:
 	var rec: Dictionary = run.to_record()
 	var first: Dictionary = rec.path[0]
 	check(rec.path.size() == run.visited.size() and first.has("encounter") and first.has("result") and first.has("turns"), "游玩记录：每个节点都有遭遇和战果")
-	check(rec.deck.size() == run.deck.size() and JSON.stringify(rec) != "", "游玩记录：最终牌组可导出为 JSON")
+	check(rec.deck.size() == run.deck.size() + run.codex.size() and JSON.stringify(rec) != "", "游玩记录：最终牌组（含法典卡）可导出为 JSON")
 
 
 ## 金币、商店、随机事件
@@ -329,12 +337,12 @@ func test_shop_and_events(data) -> void:
 	# 商店
 	run.map.nodes[first].type = "shop"
 	run._make_shop()
-	check(run.shop.size() == int(data.run.shop.rune_slots) + int(data.run.shop.frame_slots), "商店货架数量")
+	check(run.shop.size() == int(data.run.shop.rune_slots) + int(data.run.shop.card_slots), "商店货架数量")
 	run.gold = 1000
 	var bag: int = run.rune_bag.size()
 	check(run.buy(0) and run.rune_bag.size() == bag + 1 and not run.buy(0), "买符文进背包，同一件不能买两次")
 	var deck_n: int = run.deck.size()
-	check(run.buy(run.shop.size() - 1) and run.deck.size() == deck_n + 1, "买卡框变成一张空卡")
+	check(run.buy(run.shop.size() - 1) and run.deck.size() == deck_n + 1, "买预制卡进牌组")
 	run.gold = 0
 	check(not run.buy(1), "金币不够买不了")
 	run.gold = 1000
@@ -361,7 +369,7 @@ func test_shop_and_events(data) -> void:
 	run.event_id = "odd_frame"
 	var n: int = run.deck.size()
 	run.choose_event(0)
-	check(run.deck.size() == n + 2 and run.deck[-1].frame == "curse", "古怪的卡框：空卡框 + 诅咒")
+	check(run.deck.size() == n + 2 and run.deck[-1].frame == "curse", "古怪的卡：一张预制卡 + 诅咒")
 	# 地图上会出现商店和事件
 	var seen := {}
 	for i in 30:
@@ -369,3 +377,35 @@ func test_shop_and_events(data) -> void:
 		for id in m.nodes:
 			seen[m.nodes[id].type] = true
 	check(seen.has("shop") and seen.has("event"), "地图会生成商店和事件节点")
+
+
+## 法典卡：常驻法典栏，每回合每张能打一次，不进牌堆
+func test_codex(data) -> void:
+	var b = Battle.new()
+	b.quiet = true
+	b.setup(data, "e_moss_bone", [], 3)
+	check(b.codex.size() == 1 and b.codex[0].is_codex(data), "默认带开局法典卡")
+	var total: int = b.draw_pile.size() + b.hand.size() + b.discard_pile.size()
+	check(total == data.starting_deck.size(), "法典卡不在牌堆里")
+	var hp: int = b.enemies[0].hp
+	check(b.play_codex(0, 0), "能打出法典卡")
+	# 灼烧 5 层，再引爆 5×2 = 10 伤害
+	check(b.enemies[0].hp == hp - 10 and b.enemies[0].burn == 0, "火之法典：灼烧 5 再引爆 10")
+	check(not b.can_play_codex(0) and b.codex.size() == 1, "同一回合不能再打，打完还在法典栏")
+	check(not b.discard_pile.has(b.codex[0]), "法典卡不进弃牌堆")
+	b.end_turn()
+	if b.result == "":
+		check(b.can_play_codex(0), "下回合又能打")
+	# 法典卡上的「回合结束时」在法典栏里也会触发
+	var b2 = Battle.new()
+	b2.quiet = true
+	b2.setup(data, "e_moss_bone", [], 3, -1, [{ "name": "守", "frame": "codex", "slots": 4, "runes": [r("slash"), r("turn_end"), r("guard")] }])
+	check(b2.preview_turn_end_block() > 0, "法典卡的回合结束时触发")
+	# 传递能交给法典卡
+	var b3 = make(data, [card("opener", [r("pass"), r("amplify")])])
+	b3.codex = [Card.from_dict({ "name": "斩", "frame": "codex", "slots": 4, "runes": [r("slash")] })]
+	b3.codex_used = [false]
+	b3.play_card(0, 0)
+	var hp3: int = b3.enemies[0].hp
+	b3.play_codex(0, 0)
+	check(b3.enemies[0].hp == hp3 - 12, "预制卡把增幅传递给法典卡：6 ×2 = 12")

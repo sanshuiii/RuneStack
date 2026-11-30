@@ -1,0 +1,357 @@
+{
+  "_说明": "预制卡池：战斗奖励、商店、事件给的卡都从这里抽。符文固定、不能改，拿到就能打；它们负责给法典卡「送参数」（传递、标记、燃烧……）。rarity：common / uncommon / rare。",
+  "pool": [
+    {
+      "name": "重斩",
+      "frame": "basic",
+      "runes": [
+        {
+          "id": "power",
+          "level": 1
+        },
+        {
+          "id": "slash",
+          "level": 1
+        }
+      ],
+      "rarity": "common"
+    },
+    {
+      "name": "连刺",
+      "frame": "basic",
+      "runes": [
+        {
+          "id": "jab",
+          "level": 1
+        }
+      ],
+      "rarity": "common"
+    },
+    {
+      "name": "坚守",
+      "frame": "basic",
+      "runes": [
+        {
+          "id": "power",
+          "level": 1
+        },
+        {
+          "id": "guard",
+          "level": 1
+        }
+      ],
+      "rarity": "common"
+    },
+    {
+      "name": "灼痕",
+      "frame": "basic",
+      "runes": [
+        {
+          "id": "scorch",
+          "level": 1
+        }
+      ],
+      "rarity": "common"
+    },
+    {
+      "name": "横扫",
+      "frame": "basic",
+      "runes": [
+        {
+          "id": "sweep",
+          "level": 1
+        },
+        {
+          "id": "slash",
+          "level": 1
+        }
+      ],
+      "rarity": "common"
+    },
+    {
+      "name": "破绽",
+      "frame": "opener",
+      "runes": [
+        {
+          "id": "mark",
+          "level": 1
+        }
+      ],
+      "rarity": "common"
+    },
+    {
+      "name": "深呼吸",
+      "frame": "opener",
+      "runes": [
+        {
+          "id": "cool",
+          "level": 1
+        }
+      ],
+      "rarity": "common"
+    },
+    {
+      "name": "盾击",
+      "frame": "basic",
+      "runes": [
+        {
+          "id": "guard",
+          "level": 1
+        },
+        {
+          "id": "counter",
+          "level": 1
+        }
+      ],
+      "rarity": "common"
+    },
+    {
+      "name": "洞察",
+      "frame": "basic",
+      "runes": [
+        {
+          "id": "insight",
+          "level": 1
+        }
+      ],
+      "rarity": "common"
+    },
+    {
+      "name": "引火",
+      "frame": "opener",
+      "runes": [
+        {
+          "id": "pass",
+          "level": 1
+        },
+        {
+          "id": "ignite",
+          "level": 1
+        }
+      ],
+      "rarity": "common"
+    },
+    {
+      "name": "蓄势待发",
+      "frame": "basic",
+      "runes": [
+        {
+          "id": "pass",
+          "level": 1
+        },
+        {
+          "id": "amplify",
+          "level": 1
+        }
+      ],
+      "rarity": "uncommon"
+    },
+    {
+      "name": "借力",
+      "frame": "opener",
+      "runes": [
+        {
+          "id": "pass",
+          "level": 1
+        },
+        {
+          "id": "power",
+          "level": 1
+        }
+      ],
+      "rarity": "uncommon"
+    },
+    {
+      "name": "焚身斩",
+      "frame": "ember",
+      "runes": [
+        {
+          "id": "scorch",
+          "level": 1
+        },
+        {
+          "id": "slash",
+          "level": 1
+        }
+      ],
+      "rarity": "uncommon"
+    },
+    {
+      "name": "接力灼烧",
+      "frame": "relay",
+      "runes": [
+        {
+          "id": "scorch",
+          "level": 1
+        },
+        {
+          "id": "slash",
+          "level": 1
+        }
+      ],
+      "rarity": "uncommon"
+    },
+    {
+      "name": "守夜",
+      "frame": "warden",
+      "runes": [
+        {
+          "id": "guard",
+          "level": 1
+        },
+        {
+          "id": "turn_end",
+          "level": 1
+        },
+        {
+          "id": "guard",
+          "level": 1
+        }
+      ],
+      "rarity": "uncommon"
+    },
+    {
+      "name": "献祭",
+      "frame": "basic",
+      "runes": [
+        {
+          "id": "sacrifice",
+          "level": 1
+        }
+      ],
+      "rarity": "uncommon"
+    },
+    {
+      "name": "先声",
+      "frame": "herald",
+      "runes": [
+        {
+          "id": "first",
+          "level": 1
+        },
+        {
+          "id": "heavy",
+          "level": 1
+        }
+      ],
+      "rarity": "uncommon"
+    },
+    {
+      "name": "蓄能盾",
+      "frame": "focus",
+      "runes": [
+        {
+          "id": "guard",
+          "level": 1
+        },
+        {
+          "id": "store",
+          "level": 1
+        },
+        {
+          "id": "amplify",
+          "level": 1
+        }
+      ],
+      "rarity": "uncommon"
+    },
+    {
+      "name": "回声",
+      "frame": "finisher",
+      "runes": [
+        {
+          "id": "echo",
+          "level": 1
+        }
+      ],
+      "rarity": "uncommon"
+    },
+    {
+      "name": "炼狱",
+      "frame": "large",
+      "runes": [
+        {
+          "id": "scorch",
+          "level": 1
+        },
+        {
+          "id": "scorch",
+          "level": 1
+        },
+        {
+          "id": "ignite",
+          "level": 1
+        },
+        {
+          "id": "jab",
+          "level": 1
+        },
+        {
+          "id": "detonate",
+          "level": 1
+        }
+      ],
+      "rarity": "rare"
+    },
+    {
+      "name": "回旋斩",
+      "frame": "loop",
+      "runes": [
+        {
+          "id": "combo",
+          "level": 1
+        },
+        {
+          "id": "slash",
+          "level": 1
+        }
+      ],
+      "rarity": "rare"
+    },
+    {
+      "name": "充能",
+      "frame": "opener",
+      "runes": [
+        {
+          "id": "charge",
+          "level": 1
+        }
+      ],
+      "rarity": "rare"
+    },
+    {
+      "name": "噬血",
+      "frame": "basic",
+      "runes": [
+        {
+          "id": "leech",
+          "level": 1
+        },
+        {
+          "id": "heavy",
+          "level": 1
+        }
+      ],
+      "rarity": "rare"
+    },
+    {
+      "name": "火种传递",
+      "frame": "focus",
+      "runes": [
+        {
+          "id": "scorch",
+          "level": 1
+        },
+        {
+          "id": "pass",
+          "level": 1
+        },
+        {
+          "id": "amplify",
+          "level": 1
+        }
+      ],
+      "rarity": "rare"
+    }
+  ]
+}
