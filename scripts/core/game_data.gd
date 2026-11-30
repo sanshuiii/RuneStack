@@ -12,6 +12,7 @@ var tutorial: Dictionary
 var events: Dictionary
 var cards: Dictionary    # 预制卡池
 var combos: Dictionary   # 命名组合
+var relics: Dictionary   # 遗物
 
 
 static func load_all(dir := "res://data") -> RefCounted:
@@ -26,6 +27,7 @@ static func load_all(dir := "res://data") -> RefCounted:
 	d.events = _read(dir + "/events.json")
 	d.cards = _read(dir + "/cards.json")
 	d.combos = _read(dir + "/combos.json")
+	d.relics = _read(dir + "/relics.json")
 	return d
 
 
@@ -84,3 +86,7 @@ static func weighted_pick(weights: Dictionary, rng: RandomNumberGenerator) -> St
 		if roll < 0.0:
 			return k
 	return weights.keys()[-1]
+
+
+func relic_def(id: String) -> Dictionary:
+	return relics.relics.get(id, {})

@@ -159,7 +159,9 @@ func update_from(c, targeted := false, extra := "") -> void:
 	if c.mark > 0:
 		_status("icons/mark", c.mark, "标记 %d：受到的下一次伤害 +%d。" % [c.mark, c.mark])
 	if c.strength > 0:
-		_status("icons/intent_buff", c.strength, "力量 %d：每次攻击多造成 %d 伤害。" % [c.strength, c.strength])
+		_status("icons/intent_buff", c.strength, "力量 %d：每次攻击多造成 %d 伤害。" % [c.strength, c.strength] if not is_player else "力量 %d：你的每段伤害 +%d。" % [c.strength, c.strength])
+	if c.thorns > 0:
+		_status("icons/thorns", c.thorns, "反刺 %d：每被命中一次，对攻击者造成 %d 伤害。" % [c.thorns, c.thorns])
 	if not is_player and c.passive_text() != "":
 		var pt: String = c.passive_text()
 		var icon_id := "icons/thorns" if c.passives.has("thorns") else "icons/passive"

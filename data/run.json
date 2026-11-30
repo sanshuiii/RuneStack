@@ -32,7 +32,7 @@
 		]
 	},
 	"reward": {
-		"_说明": "每种节点赢了 / 打开后给什么。card_choices = 预制卡 N 选 1（进牌组）；rune_choices = 符文 N 选 1（进背包，镶到法典卡上）；extra_rune = 另送 1 个随机符文；bonus_level 是符文额外等级；codex_slot = 给槽位最少的法典卡 +N 槽；unlock_codex = 还没有第二张法典卡时送一张。",
+		"_说明": "每种节点赢了 / 打开后给什么。card_choices = 预制卡 N 选 1（进牌组）；rune_choices = 符文 N 选 1（进背包，镶到法典卡上）；relic_choices = 遗物 N 选 1；relic_drop = 直接送 N 件遗物（不选）；extra_rune = 另送 1 个随机符文；bonus_level 是符文额外等级；codex_slot = 给槽位最少的法典卡 +N 槽；unlock_codex = 还没有第二张法典卡时送一张。throne_floors 上的宝箱改为「王座宝箱」：3 件王座遗物选 1（规则改写，带代价）。",
 		"combat": {
 			"card_choices": 3,
 			"rune_choices": 0,
@@ -44,15 +44,27 @@
 			"rune_choices": 3,
 			"bonus_level": 1,
 			"codex_slot": 1,
-			"unlock_codex": true
+			"unlock_codex": true,
+			"relic_drop": 1
 		},
 		"treasure": {
 			"card_choices": 0,
-			"rune_choices": 3,
+			"rune_choices": 0,
+			"relic_choices": 3,
 			"bonus_level": 1,
 			"extra_rune": true
 		},
-		"can_skip": true
+		"can_skip": true,
+		"throne": {
+			"card_choices": 0,
+			"rune_choices": 0,
+			"relic_choices": 3,
+			"bonus_level": 1,
+			"extra_rune": false
+		},
+		"throne_floors": [
+			"7"
+		]
 	},
 	"card_gen": {
 		"level_weights": {
@@ -86,26 +98,14 @@
 	"gold": {
 		"_说明": "金币：开局有 start，打赢后按节点类型随机给 [最少, 最多]。",
 		"start": 60,
-		"combat": [
-			14,
-			22
-		],
-		"elite": [
-			32,
-			42
-		],
-		"treasure": [
-			20,
-			30
-		],
-		"event_fight": [
-			14,
-			22
-		]
+		"combat": [14, 22],
+		"elite": [32, 42],
+		"treasure": [20, 30],
+		"event_fight": [14, 22]
 	},
 	"shop": {
-		"_说明": "商店：rune_slots 个符文、card_slots 张预制卡，每个只能买一次。符文价格按等级，卡按稀有度，再随机浮动 ±price_jitter。remove_price 是烧掉一张卡的价格，每用一次涨 remove_step。",
-		"rune_slots": 5,
+		"_说明": "商店：rune_slots 个符文、card_slots 张预制卡，每个只能买一次。符文价格按等级，卡按稀有度，再随机浮动 ±price_jitter。remove_price 是烧掉一张卡的价格，每用一次涨 remove_step。 relic_slots 件遗物，价格按稀有度。",
+		"rune_slots": 4,
 		"card_slots": 2,
 		"rune_price": {
 			"1": 45,
@@ -120,7 +120,13 @@
 		},
 		"price_jitter": 0.1,
 		"remove_price": 60,
-		"remove_step": 25
+		"remove_step": 25,
+		"relic_slots": 2,
+		"relic_price": {
+			"common": 110,
+			"uncommon": 150,
+			"rare": 200
+		}
 	},
 	"codex": {
 		"_说明": "法典卡：真正编程的地方。start 是开局那张，second 是第一次打赢精英后得到的；max_codex 张数上限，max_slots 每张槽位上限。符文只能镶进法典卡。",
@@ -163,6 +169,48 @@
 			"common": 60,
 			"uncommon": 30,
 			"rare": 10
+		}
+	},
+	"relic_pool": {
+		"_说明": "遗物按稀有度抽的权重。tag_bias = 宝箱的 N 个选项里有几个保证和你法典上的符文同簇（温和的掉落偏向，可以调成 0 关掉）。王座遗物只从王座宝箱出。",
+		"treasure": {
+			"common": 50,
+			"uncommon": 35,
+			"rare": 15
+		},
+		"elite": {
+			"common": 40,
+			"uncommon": 40,
+			"rare": 20
+		},
+		"shop": {
+			"common": 50,
+			"uncommon": 35,
+			"rare": 15
+		},
+		"tag_bias": 1,
+		"rune_clusters": {
+			"scorch": "火",
+			"detonate": "火",
+			"ignite": "火",
+			"pass": "传递",
+			"store": "传递",
+			"echo": "传递",
+			"cool": "负荷",
+			"charge": "负荷",
+			"guard": "格挡",
+			"counter": "格挡",
+			"jab": "多段",
+			"split": "多段",
+			"sweep": "多段",
+			"power": "多段",
+			"sacrifice": "牌区",
+			"recover": "牌区",
+			"on_burned": "牌区",
+			"first": "时序",
+			"combo": "时序",
+			"turn_start": "时序",
+			"turn_end": "时序"
 		}
 	}
 }

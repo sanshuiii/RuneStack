@@ -1,0 +1,39 @@
+{
+  "_说明": "遗物。cluster 是所属的协同簇（火/传递/负荷/格挡/多段/牌区/时序），rarity：common 普通 / uncommon 罕见 / rare 稀有 / throne 王座。hooks = 通知钩子「当 on 发生时做 do」，once 可以是 battle / turn（每场 / 每回合只响一次）。rules = 改写钩子，改写 battle.gd 里允许被改写的规则（清单见 _rules）。数值都是初稿。",
+  "_rules": "burn_no_decay 燃烧不衰减 / burn_cap 燃烧上限 / overheat_burn_x2 过热时燃烧翻倍 / echo_two 回响读上两张 / pass_keep 传递槽跨回合 / pass_twice 传递交给两张卡 / pass_load 接收传递的卡负荷 + / load_decay 每回合额外冷却 / load_threshold 阈值增减 / overheat_amp 过热时数值 +% / backlash_damage_all 反噬改为全体伤害 / backlash_self_damage 反噬时自己掉血 / block_keep 回合开始保留格挡比例 / extra_hits + hit_penalty 多段段数和每段减伤 / curse_free 诅咒 0 费 / seventh_double 第 7 张打出段执行两次 / first_mod_all 第一个修饰作用于整段 / card_load 每张卡负荷 +",
+  "_events": "battle_start / turn_start / turn_end / card_played / receive_pass / burn_applied / card_exhausted / curse_played / overheat_enter / cooled / backlash / enemy_died",
+  "rarity_names": { "common": "普通", "uncommon": "罕见", "rare": "稀有", "throne": "王座" },
+  "cluster_colors": { "火": "ff7a3a", "传递": "5ec8ff", "负荷": "c58cff", "格挡": "7fa8ff", "多段": "ff5a6a", "牌区": "a0d468", "时序": "ffd45a" },
+  "relics": {
+    "ember_box":      { "name": "火种匣", "cluster": "火", "rarity": "common", "text": "每场战斗第一次施加燃烧时，额外 +4 层。", "hooks": [ { "on": "burn_applied", "once": "battle", "do": "burn_target", "value": 4 } ] },
+    "ember_heart":    { "name": "余烬之心", "cluster": "火", "rarity": "uncommon", "text": "燃烧不再每回合 -1，但每个敌人最多 30 层。", "rules": { "burn_no_decay": true, "burn_cap": 30 } },
+    "burning_book":   { "name": "焚书", "cluster": "火", "rarity": "rare", "text": "卡被烧毁时，所有敌人获得（该卡费用 +1）× 4 层燃烧。", "hooks": [ { "on": "card_exhausted", "do": "burn_all_by_cost", "value": 4 } ] },
+    "furnace":        { "name": "炉心", "cluster": "火", "rarity": "rare", "text": "过热时，你施加的燃烧翻倍。", "rules": { "overheat_burn_x2": true } },
+
+    "baton":          { "name": "接力棒", "cluster": "传递", "rarity": "common", "text": "每回合第一次有卡接收传递时，抽 1 张。", "hooks": [ { "on": "receive_pass", "once": "turn", "do": "draw", "value": 1 } ] },
+    "echo_chamber":   { "name": "回声室", "cluster": "传递", "rarity": "uncommon", "text": "回响读取「上两张卡」的伤害之和。", "rules": { "echo_two": true } },
+    "courier":        { "name": "不灭信使", "cluster": "传递", "rarity": "rare", "text": "传递槽不再在回合结束时清空。", "rules": { "pass_keep": true } },
+    "router":         { "name": "双路由", "cluster": "传递", "rarity": "throne", "text": "传递同时交给接下来的两张卡。代价：接收传递的卡负荷 +2。", "rules": { "pass_twice": true, "pass_load": 2 } },
+
+    "heatsink":       { "name": "散热片", "cluster": "负荷", "rarity": "common", "text": "每回合开始负荷额外 -1。", "rules": { "load_decay": 1 } },
+    "gauge":          { "name": "压力计", "cluster": "负荷", "rarity": "common", "text": "每回合第一次进入过热时，获得 4 格挡。", "hooks": [ { "on": "overheat_enter", "once": "turn", "do": "block", "value": 4 } ] },
+    "condenser":      { "name": "冷凝核", "cluster": "负荷", "rarity": "uncommon", "text": "负荷每被冷却 1 点，获得 2 格挡。", "hooks": [ { "on": "cooled", "do": "block_per_amount", "value": 2 } ] },
+    "backfire":       { "name": "逆火", "cluster": "负荷", "rarity": "uncommon", "text": "反噬时你也获得 2 力量（原惩罚照旧）。", "hooks": [ { "on": "backlash", "do": "strength", "value": 2 } ] },
+    "critical_heart": { "name": "临界之心", "cluster": "负荷", "rarity": "rare", "text": "过热时，所有效果数值 +30%。", "rules": { "overheat_amp": 0.3 } },
+    "relief_valve":   { "name": "泄压阀", "cluster": "负荷", "rarity": "throne", "text": "反噬不再给敌人力量，改为对所有敌人造成 8 伤害。代价：负荷阈值 -4，每次反噬你失去 3 生命。", "rules": { "backlash_damage_all": 8, "backlash_self_damage": 3, "load_threshold": -4 } },
+
+    "thorn_mail":     { "name": "棘甲", "cluster": "格挡", "rarity": "common", "text": "战斗开始时获得 3 层反刺（每被命中一次，对攻击者造成 3 伤害）。", "hooks": [ { "on": "battle_start", "do": "thorns", "value": 3 } ] },
+    "mirror_shield":  { "name": "镜盾", "cluster": "格挡", "rarity": "rare", "text": "格挡不在回合开始时清空，改为保留一半。", "rules": { "block_keep": 0.5 } },
+
+    "whetstone":      { "name": "磨刀石", "cluster": "多段", "rarity": "common", "text": "战斗开始时获得 1 力量（每段伤害 +1）。", "hooks": [ { "on": "battle_start", "do": "strength", "value": 1 } ] },
+    "thousand_blades":{ "name": "千刃", "cluster": "多段", "rarity": "rare", "text": "所有多段伤害段数 +1，每段伤害 -2。", "rules": { "extra_hits": 1, "hit_penalty": 2 } },
+
+    "urn":            { "name": "骨灰瓮", "cluster": "牌区", "rarity": "common", "text": "每回合第一次有卡被烧毁时，获得 1 能量。", "hooks": [ { "on": "card_exhausted", "once": "turn", "do": "energy", "value": 1 } ] },
+    "curse_vessel":   { "name": "诅咒容器", "cluster": "牌区", "rarity": "uncommon", "text": "诅咒牌费用变 0，打出时负荷 -3。", "rules": { "curse_free": true }, "hooks": [ { "on": "curse_played", "do": "cool", "value": 3 } ] },
+    "phoenix":        { "name": "凤凰羽", "cluster": "牌区", "rarity": "throne", "text": "每回合结束，烧毁区最早的一张卡回到抽牌堆。代价：每场战斗开始弃牌堆 +1 诅咒。", "hooks": [ { "on": "turn_end", "do": "recall_exhaust", "value": 1 }, { "on": "battle_start", "do": "curse_discard", "value": 1 } ] },
+
+    "hourglass":      { "name": "沙漏", "cluster": "时序", "rarity": "common", "text": "每回合第一张牌若是 0 费，抽 1 张。", "hooks": [ { "on": "card_played", "if": "first_cost0", "do": "draw", "value": 1 } ] },
+    "seventh":        { "name": "第七乐章", "cluster": "时序", "rarity": "rare", "text": "每回合第 7 张牌的「打出时」段执行两次。", "rules": { "seventh_double": true } },
+    "dual_program":   { "name": "双重编程", "cluster": "时序", "rarity": "throne", "text": "每张卡的第一个修饰作用于本段所有效果，而不只是紧跟的那个。代价：每张卡负荷 +1。", "rules": { "first_mod_all": true, "card_load": 1 } }
+  }
+}

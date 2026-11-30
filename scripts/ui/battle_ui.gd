@@ -50,6 +50,8 @@ var _fx_handled := {}          # 这次刷新里已经由逐下特效显示过�
 var heat_label: Label          # 本回合伤害计数，越打越大
 var _heat_prev := 0
 var combo_banner: Control
+var relic_bar: HBoxContainer
+var relic_views := {}           # 遗物 id → 图标（生效时闪一下）
 var _discovered := {}          # 已经发现过的组合（存在 user://，跨局保留）
 const DISCOVERED_PATH := "user://discovered_combos.json"
 
@@ -92,10 +94,10 @@ func _ready() -> void:
 
 
 ## 一局模式：由地图界面调用，指定遭遇、牌组和当前生命
-func start_run_battle(p_encounter: String, deck: Array, hp: int, codex = null) -> void:
+func start_run_battle(p_encounter: String, deck: Array, hp: int, codex = null, relics: Array = []) -> void:
 	run_mode = true
 	encounter_id = p_encounter
-	run_args = { "deck": deck, "hp": hp, "codex": codex }
+	run_args = { "deck": deck, "hp": hp, "codex": codex, "relics": relics }
 	encounter_pick.visible = false
 	pick_label.visible = false
 	again_button.text = "继续"
@@ -119,7 +121,8 @@ func _new_battle() -> void:
 	_combo_cursor = 0.0
 	_fx_handled = {}
 	_heat_prev = 0
-	battle.setup(data, encounter_id, run_args.get("deck", []), -1, run_args.get("hp", -1), run_args.get("codex", null))
+	battle.setup(data, encounter_id, run_args.get("deck", []), -1, run_args.get("hp", -1), run_args.get("codex", null), run_args.get("relics", []))
+	_build_relic_bar()
 	_build_fighters()
 	_snapshot()
 	battle.changed.connect(_refresh)
@@ -187,6 +190,13 @@ func _build_ui() -> void:
 	log_btn.add_theme_font_size_override("font_size", 15)
 	log_btn.pressed.connect(func(): log_panel.visible = not log_panel.visible)
 	top_row.add_child(log_btn)
+
+	# 遗物栏：顶部条下面一排小图标，生效时闪一下
+	relic_bar = HBoxContainer.new()
+	relic_bar.position = Vector2(14, 50)
+	relic_bar.add_theme_constant_override("separation", 5)
+	relic_bar.z_index = 60
+	add_child(relic_bar)
 
 	# 战斗记录（默认收起）
 	log_panel = PanelContainer.new()
@@ -494,11 +504,12 @@ func _refresh() -> void:
 			_show_turn_banner("反噬！", "ui/banner_red")
 			_shake(14.0)
 			_pulse(load_box, 1.2))
-	var threshold := int(data.config.load_threshold)
+	var threshold: int = battle.load_threshold()
 	var ratio := clampf(float(battle.load_meter) / threshold, 0.0, 1.0)
 	load_bar_fill.size.x = 164 * ratio
 	load_bar_fill.color = Art.CYAN.lerp(Color("ff5a3a"), clampf((ratio - 0.5) * 2.0, 0.0, 1.0))
-	load_label.text = "负荷 %d/%d" % [battle.load_meter, threshold]
+	load_label.text = ("负荷 %d/%d 过热" if battle.overheated else "负荷 %d/%d") % [battle.load_meter, threshold]
+	load_label.add_theme_color_override("font_color", Color("ffb070") if battle.overheated else Color.WHITE)
 	draw_label.text = str(battle.draw_pile.size())
 	discard_label.text = str(battle.discard_pile.size())
 	exhaust_label.text = str(battle.exhaust_pile.size())
@@ -878,8 +889,35 @@ func _pulse(node: Control, peak: float) -> void:
 
 ## 战斗规则每发生一件事就发一个事件过来；这里排队，按节奏一个个播。
 ## 原则：一张卡打出很多下时，「一下一下」看见比「一次性掉一大截血」爽得多。
+func _build_relic_bar() -> void:
+	for c in relic_bar.get_children():
+		c.queue_free()
+	relic_views = {}
+	for id in battle.relics:
+		var ic := Art.relic_icon(data, id, 36)
+		relic_bar.add_child(ic)
+		relic_views[id] = ic
+
+
+## 遗物生效：图标放大、变亮一下
+func _flash_relic(id: String) -> void:
+	var ic = relic_views.get(id)
+	if ic == null or not is_instance_valid(ic):
+		return
+	var tw: Tween = ic.create_tween()
+	ic.modulate = Color(2.2, 2.0, 1.4)
+	tw.tween_property(ic, "scale", Vector2(1.45, 1.45), 0.09).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(ic, "modulate", Color.WHITE, 0.45)
+	tw.tween_property(ic, "scale", Vector2.ONE, 0.2)
+	_float_text(String(data.relic_def(id).get("name", "")), Vector2(maxf(ic.global_position.x + 18, 140), 112), Art.GOLD, 20)
+
+
 func _on_fx(ev: Dictionary) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
+	if ev.t == "relic":
+		var at := maxf(now, _fx_cursor)
+		get_tree().create_timer(maxf(0.0, at - now)).timeout.connect(func(): _flash_relic(String(ev.id)))
+		return
 	if ev.t == "combo":
 		# 等这张卡的伤害数字播完再亮横幅
 		var at := maxf(maxf(now + 0.25, _fx_cursor + 0.1), _combo_cursor)

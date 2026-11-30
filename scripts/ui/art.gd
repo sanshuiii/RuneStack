@@ -276,3 +276,37 @@ static func rune_chip(data, r, size := 56.0) -> Control:
 		lv.size = Vector2(size * 0.4, size * 0.4)
 		root.add_child(lv)
 	return root
+
+
+const RARITY_BORDER := { "common": Color("b8ad98"), "uncommon": Color("6ec0ff"), "rare": Color("ffcf5a"), "throne": Color("ff5a7a") }
+
+
+## 遗物图标：簇的颜色做底，稀有度的颜色做边，中间写名字第一个字（正式美术以后再换）
+static func relic_icon(data, id: String, size := 40.0) -> Control:
+	var d: Dictionary = data.relic_def(id)
+	var root := Panel.new()
+	root.custom_minimum_size = Vector2(size, size)
+	root.size = Vector2(size, size)
+	root.pivot_offset = Vector2(size, size) / 2
+	var sb := StyleBoxFlat.new()
+	var base := Color("#" + String(data.relics.cluster_colors.get(d.get("cluster", ""), "999999")))
+	sb.bg_color = base.darkened(0.45)
+	sb.border_color = RARITY_BORDER.get(d.get("rarity", ""), Color.WHITE)
+	sb.set_border_width_all(maxi(2, int(size / 14)))
+	sb.set_corner_radius_all(int(size / 2))
+	sb.shadow_color = Color(0, 0, 0, 0.5)
+	sb.shadow_size = 3
+	root.add_theme_stylebox_override("panel", sb)
+	var l := label(String(d.get("name", "?")).substr(0, 1), int(size * 0.5), base.lightened(0.55), font_title(), 4)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.size = Vector2(size, size)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(l)
+	root.tooltip_text = relic_tip(data, id)
+	return root
+
+
+static func relic_tip(data, id: String) -> String:
+	var d: Dictionary = data.relic_def(id)
+	return "%s（%s · %s）\n%s" % [d.get("name", id), data.relics.rarity_names.get(d.get("rarity", ""), ""), d.get("cluster", ""), d.get("text", "")]

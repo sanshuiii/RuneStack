@@ -7,7 +7,8 @@ var hp: int
 var block := 0
 var burn := 0       # 燃烧：回合结束时受到等量伤害（无视格挡），然后减 1
 var mark := 0       # 标记：下一次受到的伤害 +mark，然后清零
-var strength := 0   # 力量：每次攻击额外加这么多伤害
+var strength := 0   # 力量：每次攻击额外加这么多伤害（玩家：每段伤害 +X）
+var thorns := 0     # 反刺：每被命中一次，对攻击者造成这么多伤害
 var enraged := false
 
 # 敌人专用
@@ -30,6 +31,7 @@ func copy() -> RefCounted:
 	c.burn = burn
 	c.mark = mark
 	c.strength = strength
+	c.thorns = thorns
 	c.enraged = enraged
 	c.id = id
 	c.intents = intents

@@ -30,6 +30,8 @@ func _init() -> void:
 	test_enemy_passives(data)
 	test_clone_independent(data)
 	test_codex(data)
+	test_relics(data)
+	test_relic_rewards(data)
 	test_ai_battles(data)
 	test_map(data)
 	test_run(data)
@@ -337,12 +339,15 @@ func test_shop_and_events(data) -> void:
 	# 商店
 	run.map.nodes[first].type = "shop"
 	run._make_shop()
-	check(run.shop.size() == int(data.run.shop.rune_slots) + int(data.run.shop.card_slots), "商店货架数量")
+	check(run.shop.size() == int(data.run.shop.rune_slots) + int(data.run.shop.card_slots) + int(data.run.shop.relic_slots), "商店货架数量")
 	run.gold = 1000
 	var bag: int = run.rune_bag.size()
 	check(run.buy(0) and run.rune_bag.size() == bag + 1 and not run.buy(0), "买符文进背包，同一件不能买两次")
 	var deck_n: int = run.deck.size()
-	check(run.buy(run.shop.size() - 1) and run.deck.size() == deck_n + 1, "买预制卡进牌组")
+	var ci: int = run.shop.map(func(it): return it.type).rfind("card")
+	check(run.buy(ci) and run.deck.size() == deck_n + 1, "买预制卡进牌组")
+	var ri: int = run.shop.map(func(it): return it.type).find("relic")
+	check(ri >= 0 and run.buy(ri) and run.relics.has(run.shop[ri].relic), "买遗物")
 	run.gold = 0
 	check(not run.buy(1), "金币不够买不了")
 	run.gold = 1000
@@ -409,3 +414,183 @@ func test_codex(data) -> void:
 	var hp3: int = b3.enemies[0].hp
 	b3.play_codex(0, 0)
 	check(b3.enemies[0].hp == hp3 - 12, "预制卡把增幅传递给法典卡：6 ×2 = 12")
+
+
+## 带遗物的战斗：make() 之后装上遗物，再补发一次「战斗开始」
+func with_relics(b, ids: Array) -> RefCounted:
+	b.relics = ids
+	b._build_rules()
+	b.relic_once = {}
+	b._hook("battle_start")
+	return b
+
+
+func test_relics(data) -> void:
+	# 每件遗物都要在数据里有名字、稀有度、簇、说明，而且至少有 hooks 或 rules
+	for id in data.relics.relics:
+		var d: Dictionary = data.relics.relics[id]
+		check(d.has("name") and d.has("rarity") and d.has("cluster") and d.has("text") and (d.has("hooks") or d.has("rules")), "遗物数据完整：" + id)
+	# 磨刀石：力量 +1，斩击 6 → 7；连刺每段都 +1
+	var b = with_relics(make(data, [card("basic", [r("slash")]), card("basic", [r("jab")])]), ["whetstone"])
+	check(b.player.strength == 1, "磨刀石：战斗开始力量 +1")
+	var hp: int = b.enemies[0].hp
+	b.play_card(0, 0)
+	check(b.enemies[0].hp == hp - 7, "力量让斩击 +1")
+	hp = b.enemies[0].hp
+	b.play_card(0, 0)
+	check(b.enemies[0].hp == hp - 8, "力量对连刺每段都 +1：(3+1)×2")
+	# 千刃：连刺 3 段，每段 3-2 = 1
+	b = with_relics(make(data, [card("basic", [r("jab")])]), ["thousand_blades"])
+	hp = b.enemies[0].hp
+	b.play_card(0, 0)
+	check(b.enemies[0].hp == hp - 3, "千刃：连刺变 3 段 ×1")
+	# 火种匣：第一次挂燃烧 +4，第二次不加
+	b = with_relics(make(data, [card("basic", [r("scorch")]), card("basic", [r("scorch")])]), ["ember_box"])
+	b.play_card(0, 0)
+	check(b.enemies[0].burn == 9, "火种匣：第一次燃烧 5+4")
+	b.play_card(0, 0)
+	check(b.enemies[0].burn == 14, "火种匣每场只响一次")
+	# 余烬之心：燃烧不衰减、上限 30
+	b = with_relics(make(data, []), ["ember_heart"])
+	b.enemies[0].burn = 3
+	b.enemies[0].hp = 200
+	b.end_turn()
+	check(b.enemies[0].burn == 3, "余烬之心：燃烧不再 -1")
+	check(b._add_burn(b.enemies[0], 50) == 27 and b.enemies[0].burn == 30, "余烬之心：最多 30 层")
+	# 泄压阀：阈值 12-4 = 8，反噬改成全体 12 伤害，敌人不加力量
+	b = with_relics(make(data, []), ["relief_valve"])
+	check(b.load_threshold() == 8, "泄压阀：阈值 -4")
+	var hps: Array = b.enemies.map(func(e): return e.hp)
+	b.add_load(8)
+	check(b.enemies[0].hp == hps[0] - 8 and b.enemies[1].hp == hps[1] - 8 and b.enemies[0].strength == 0, "泄压阀：反噬变成全体 8 伤害")
+	# 逆火：反噬时自己 +2 力量，敌人照样 +2
+	b = with_relics(make(data, []), ["backfire"])
+	b.add_load(12)
+	check(b.player.strength == 2 and b.enemies[0].strength == 2, "逆火：反噬时你也 +2 力量")
+	# 压力计：进入过热（8/12）获得 5 格挡，只在跨进去那一下
+	b = with_relics(make(data, []), ["gauge"])
+	b.add_load(8)
+	check(b.overheated and b.player.block == 4, "压力计：进入过热 +4 格挡")
+	b.add_load(1)
+	check(b.player.block == 4, "已经过热不重复触发")
+	# 冷凝核：冷却 3 点 → 6 格挡
+	b = with_relics(make(data, [card("basic", [r("cool")])]), ["condenser"])
+	b.load_meter = 5
+	b.play_card(0, 0)
+	check(b.player.block == 6, "冷凝核：冷却 1 点 = 2 格挡")
+	# 临界之心：过热时 +30%：斩击 6 → 8
+	b = with_relics(make(data, [card("basic", [r("slash")])]), ["critical_heart"])
+	b.add_load(8)
+	hp = b.enemies[0].hp
+	b.play_card(0, 0)
+	check(b.enemies[0].hp == hp - 8, "临界之心：过热时 6 ×1.3 = 8")
+	# 炉心：过热时燃烧翻倍
+	b = with_relics(make(data, [card("basic", [r("scorch")])]), ["furnace"])
+	b.add_load(8)
+	b.play_card(0, 0)
+	check(b.enemies[0].burn == 10, "炉心：过热时灼烧 5 → 10")
+	# 棘甲：敌人每段攻击被反刺 3
+	b = with_relics(make(data, []), ["thorn_mail"])
+	check(b.player.thorns == 3, "棘甲：反刺 3")
+	# 镜盾：格挡留一半
+	b = with_relics(make(data, []), ["mirror_shield"])
+	b.player.block = 40
+	b.start_player_turn()
+	check(b.player.block == 20, "镜盾：回合开始保留一半格挡")
+	# 不灭信使：传递槽跨回合
+	b = with_relics(make(data, [card("opener", [r("pass"), r("amplify")])]), ["courier"])
+	b.play_card(0, 0)
+	b.end_turn()
+	if b.result == "":
+		check(b.pass_mods.size() == 1, "不灭信使：传递留到下回合")
+	# 双路由：两张卡都吃到增幅
+	b = with_relics(make(data, [card("opener", [r("pass"), r("amplify")]), card("basic", [r("slash")]), card("basic", [r("slash")])]), ["router"])
+	b.play_card(0, 0)
+	hp = b.enemies[0].hp
+	b.play_card(0, 0)
+	check(b.enemies[0].hp == hp - 12, "双路由：第一张收到增幅 ×2")
+	hp = b.enemies[0].hp
+	b.play_card(0, 0)
+	check(b.enemies[0].hp == hp - 12 and b.pass_mods.is_empty(), "双路由：第二张也收到，然后用完")
+	# 双重编程：段首的增幅也作用于后面的效果
+	b = with_relics(make(data, [card("large", [r("amplify"), r("slash"), r("slash")])]), ["dual_program"])
+	hp = b.enemies[0].hp
+	b.play_card(0, 0)
+	check(b.enemies[0].hp == hp - 24, "双重编程：两个斩击都 ×2")
+	# 回声室：回响读上两张
+	b = with_relics(make(data, [card("basic", [r("slash")]), card("basic", [r("slash")]), card("basic", [r("echo")])]), ["echo_chamber"])
+	b.play_card(0, 0)
+	b.play_card(0, 0)
+	hp = b.enemies[0].hp
+	b.play_card(0, 0)
+	check(b.enemies[0].hp == hp - 6, "回声室：读 6+6 的 50%")
+	# 骨灰瓮 + 焚书：烧毁卡 → 能量 +1、全体燃烧 (1+1)×4
+	b = with_relics(make(data, [card("ember", [r("slash")])]), ["urn", "burning_book"])
+	var en: int = b.energy
+	b.play_card(0, 0)
+	check(b.energy == en - 1 + 1, "骨灰瓮：烧毁时能量 +1")
+	check(b.enemies[1].burn == 8, "焚书：烧毁 1 费卡，全体燃烧 8")
+	# 诅咒容器：诅咒 0 费，打出负荷 -3
+	b = with_relics(make(data, [Card.new("curse", [], "诅咒")]), ["curse_vessel"])
+	b.load_meter = 5
+	b.energy = 0
+	check(b.can_play(0), "诅咒容器：诅咒 0 费")
+	b.play_card(0, 0)
+	check(b.load_meter == 2, "诅咒容器：打出诅咒负荷 -3")
+	# 凤凰羽：开局弃牌堆 1 诅咒；回合结束烧毁区最早的一张回抽牌堆
+	b = with_relics(make(data, [card("ember", [r("slash")])]), ["phoenix"])
+	check(b.discard_pile.size() == 1, "凤凰羽：开局塞 1 诅咒")
+	b.play_card(0, 0)
+	b.end_turn()
+	if b.result == "":
+		check(b.exhaust_pile.is_empty(), "凤凰羽：烧毁的卡回来了")
+	# 沙漏：第一张是 0 费 → 抽 1
+	b = with_relics(make(data, [card("opener", [r("slash")])]), ["hourglass"])
+	b.draw_pile = [card("basic", [r("slash")]), card("basic", [r("slash")]), card("basic", [r("slash")])]
+	b.play_card(0, 0)
+	check(b.hand.size() == 2, "沙漏 + 起手：0 费首张抽 2（起手 1 + 沙漏 1）")
+	# 第七乐章：第 7 张打两次
+	b = with_relics(make(data, [card("basic", [r("slash")])]), ["seventh"])
+	b.played_this_turn = 6
+	b.enemies[0].hp = 100
+	b.play_card(0, 0)
+	check(b.enemies[0].hp == 88, "第七乐章：第 7 张斩击打两次")
+	# 预览和实际一致：力量算进卡面预览
+	b = with_relics(make(data, [card("basic", [r("slash")])]), ["whetstone"])
+	check(RP.preview_text(data, b.hand[0], b).contains("7 伤害"), "预览算进力量")
+	# 克隆带着遗物
+	var c = b.clone()
+	check(c.relics == b.relics and c.rule("extra_hits", 0) == 0 and c.player.strength == 1, "克隆保留遗物和规则")
+
+
+func test_relic_rewards(data) -> void:
+	var run = RunState.new()
+	run.start(data, 7)
+	var first: String = run.choices()[0]
+	run.enter(first)
+	run.map.nodes[first].type = "treasure"
+	run.map.nodes[first].floor = 2
+	var opts: Array = run.reward_options()
+	check(opts.size() == 3 and opts.all(func(o): return o.type == "relic"), "宝箱：3 件遗物选 1")
+	check(opts.all(func(o): return data.relic_def(o.relic).rarity != "throne"), "普通宝箱不出王座遗物")
+	run.take(opts[0])
+	check(run.relics.size() == 1, "拿到遗物")
+	run.map.nodes[first].floor = 6
+	opts = run.reward_options()
+	check(opts.size() == 3 and opts.all(func(o): return data.relic_def(o.relic).rarity == "throne"), "第 7 层王座宝箱：3 件王座遗物")
+	# 精英必掉 1 件
+	run.map.nodes[first].type = "elite"
+	var n: int = run.relics.size()
+	run.after_battle("win", run.hp)
+	check(run.relics.size() == n + 1, "精英必掉遗物")
+	# 掉落偏向：法典全是火符文时，宝箱至少 1 件火簇
+	var run2 = RunState.new()
+	run2.start(data, 11)
+	var f2: String = run2.choices()[0]
+	run2.enter(f2)
+	run2.map.nodes[f2].type = "treasure"
+	run2.map.nodes[f2].floor = 2
+	check(run2.deck_clusters()[0] == "火", "开局法典是火簇")
+	var fire := run2.reward_options().filter(func(o): return data.relic_def(o.relic).cluster == "火")
+	check(fire.size() >= 1, "宝箱掉落偏向：至少 1 件火簇")
+	check(run2.to_record().has("relics"), "游玩记录里有遗物")

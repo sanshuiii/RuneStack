@@ -18,6 +18,7 @@ var max_hp := 0
 var deck: Array = []   # 预制卡字典，和 starting_deck.json 同格式；符文固定，不能改
 var codex: Array = []  # 法典卡字典 { name, frame: "codex", slots, runes }；编程台只改它们
 var rune_bag: Array = []   # 还没镶进法典卡的符文 { id, level }
+var relics: Array = []     # 遗物 id（data/relics.json）
 var result := ""       # "" 进行中 / "win" 通关 / "lose"
 var battles_won := 0
 var history: Array = []   # 每走一个节点记一条：楼层、类型、遭遇、战果、奖励……（存进游玩记录）
@@ -46,6 +47,7 @@ func start(p_data, seed_value: int = -1) -> void:
 	deck = data.starting_deck.duplicate(true)
 	codex = [data.run.codex.start.duplicate(true)]
 	rune_bag = []
+	relics = []
 	bonus_notes = []
 	result = ""
 	battles_won = 0
@@ -133,6 +135,49 @@ func after_battle(battle_result: String, hp_left: int, stats: Dictionary = {}) -
 	gold += last_gold_gain
 	_note("gold", "+%d" % last_gold_gain)
 	_codex_bonus()
+	_relic_drop()
+
+
+## 精英必掉遗物（不选）
+func _relic_drop() -> void:
+	var cfg: Dictionary = data.run.reward.get(_reward_type(), {})
+	for i in int(cfg.get("relic_drop", 0)):
+		var id := random_relic(data.run.relic_pool.elite)
+		if id != "":
+			add_relic(id)
+			bonus_notes.append("得到遗物：「%s」" % data.relic_def(id).name)
+
+
+func add_relic(id: String) -> void:
+	if not relics.has(id):
+		relics.append(id)
+		_note_list("relic", data.relic_def(id).name)
+
+
+## 按稀有度权重抽一件还没有的遗物。cluster 不为空时只从这个簇里抽；抽不到返回 ""
+func random_relic(weights: Dictionary, avoid: Array = [], cluster := "") -> String:
+	var GameData = load("res://scripts/core/game_data.gd")
+	var all: Dictionary = data.relics.relics
+	for attempt in 30:
+		var rar: String = GameData.weighted_pick(weights, rng)
+		var pool: Array = all.keys().filter(func(k): return all[k].rarity == rar and not relics.has(k) and not avoid.has(k) and (cluster == "" or all[k].cluster == cluster))
+		if not pool.is_empty():
+			return pool[rng.randi_range(0, pool.size() - 1)]
+	var rest: Array = all.keys().filter(func(k): return weights.has(all[k].rarity) and not relics.has(k) and not avoid.has(k) and (cluster == "" or all[k].cluster == cluster))
+	return "" if rest.is_empty() else rest[rng.randi_range(0, rest.size() - 1)]
+
+
+## 你的符文主要属于哪些簇（宝箱的掉落偏向用）
+func deck_clusters() -> Array:
+	var map: Dictionary = data.run.relic_pool.get("rune_clusters", {})
+	var count := {}
+	for c in codex + deck:
+		for r in c.runes:
+			if map.has(r.id):
+				count[map[r.id]] = int(count.get(map[r.id], 0)) + 1
+	var out: Array = count.keys()
+	out.sort_custom(func(a, b): return count[a] > count[b])
+	return out
 
 
 ## 精英战的额外奖励：第一次送第二张法典卡，之后给槽位最少的法典卡 +1 槽
@@ -181,6 +226,8 @@ func expand_codex(ci: int) -> bool:
 ## 事件里打的仗按普通战斗给奖励
 func _reward_type() -> String:
 	var t: String = map.nodes[current].type
+	if t == "treasure" and str(int(map.nodes[current].floor) + 1) in data.run.reward.get("throne_floors", []):
+		return "throne"
 	return "combat" if t == "event" else t
 
 
@@ -189,6 +236,26 @@ func reward_options() -> Array:
 	var out: Array = []
 	for i in int(cfg.get("rune_choices", 0)):
 		out.append({ "type": "rune", "rune": random_rune(int(cfg.get("bonus_level", 0))) })
+	var picked: Array = []
+	var n_relic := int(cfg.get("relic_choices", 0))
+	if _reward_type() == "throne":
+		var thrones: Array = data.relics.relics.keys().filter(func(k): return data.relics.relics[k].rarity == "throne" and not relics.has(k))
+		while picked.size() < n_relic and not thrones.is_empty():
+			picked.append(thrones.pop_at(rng.randi_range(0, thrones.size() - 1)))
+	else:
+		var clusters := deck_clusters()
+		for i in n_relic:
+			var cl := ""
+			if i < int(data.run.relic_pool.get("tag_bias", 0)) and not clusters.is_empty():
+				cl = clusters[0]
+			var id := random_relic(data.run.relic_pool.treasure, picked, cl)
+			if id == "":
+				id = random_relic(data.run.relic_pool.treasure, picked)
+			if id != "":
+				picked.append(id)
+		picked.shuffle()
+	for id in picked:
+		out.append({ "type": "relic", "relic": id })
 	var names: Array = []
 	for i in int(cfg.get("card_choices", 0)):
 		var c: Dictionary = random_card(names)
@@ -224,11 +291,16 @@ func random_rune(bonus := 0) -> Dictionary:
 
 
 func take(option: Dictionary) -> void:
-	_note("took", data.rune_label(option.rune) if option.type == "rune" else option.card.name)
-	if option.type == "rune":
-		rune_bag.append(option.rune.duplicate())
-	else:
-		deck.append(option.card.duplicate(true))
+	match option.type:
+		"rune":
+			_note("took", data.rune_label(option.rune))
+			rune_bag.append(option.rune.duplicate())
+		"relic":
+			_note("took", data.relic_def(option.relic).name)
+			add_relic(option.relic)
+		_:
+			_note("took", option.card.name)
+			deck.append(option.card.duplicate(true))
 
 
 func take_card(card: Dictionary) -> void:
@@ -359,6 +431,7 @@ func to_record() -> Dictionary:
 		"gold": gold,
 		"battles_won": battles_won,
 		"deck": cards,
+		"relics": relics.map(func(id): return data.relic_def(id).get("name", id)),
 		"rune_bag": bag,
 		"path": history,
 	}
@@ -378,6 +451,12 @@ func _make_shop() -> void:
 		var c: Dictionary = random_card(names)
 		names.append(c.name)
 		shop.append({ "type": "card", "card": c, "price": _jitter(int(cfg.card_price.get(c.rarity, 70))), "sold": false })
+	var rel: Array = []
+	for i in int(cfg.get("relic_slots", 0)):
+		var id := random_relic(data.run.relic_pool.shop, rel)
+		if id != "":
+			rel.append(id)
+			shop.append({ "type": "relic", "relic": id, "price": _jitter(int(cfg.relic_price.get(data.relic_def(id).rarity, 150))), "sold": false })
 
 
 func _jitter(price: int) -> int:
@@ -397,6 +476,9 @@ func buy(i: int) -> bool:
 	if item.type == "rune":
 		rune_bag.append(item.rune.duplicate())
 		_note_list("bought", data.rune_label(item.rune))
+	elif item.type == "relic":
+		add_relic(item.relic)
+		_note_list("bought", data.relic_def(item.relic).name)
 	else:
 		deck.append(item.card.duplicate(true))
 		_note_list("bought", item.card.name)
@@ -472,6 +554,14 @@ func choose_event(option_index: int) -> Dictionary:
 				var c: Dictionary = random_card()
 				deck.append(c)
 				lines.append("得到一张卡：「%s」" % c.name)
+			"relic":
+				var rar := String(e.get("rarity", "common"))
+				var id := random_relic({ rar: 1 })
+				if id == "":
+					id = random_relic(data.run.relic_pool.treasure)
+				if id != "":
+					add_relic(id)
+					lines.append("得到遗物：「%s」—— %s" % [data.relic_def(id).name, data.relic_def(id).text])
 			"curse":
 				deck.append({ "frame": "curse", "runes": [], "name": "诅咒" })
 				lines.append("牌组里多了一张诅咒。")

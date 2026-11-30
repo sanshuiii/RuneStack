@@ -26,6 +26,7 @@ var hp_label: Label
 var deck_count_label: Label
 var gold_label: Label
 var info_label: Label
+var relic_bar: HBoxContainer
 var deck_label: RichTextLabel
 var overlay: Control
 var overlay_panel: PanelContainer
@@ -86,8 +87,13 @@ func _build_ui() -> void:
 	gold_label = Art.label("", 22, Art.GOLD, Art.font_num(), 6)
 	gold_label.custom_minimum_size.x = 60
 	row.add_child(gold_label)
+	relic_bar = HBoxContainer.new()
+	relic_bar.add_theme_constant_override("separation", 4)
+	relic_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_child(relic_bar)
 	info_label = Art.label("", 20, Art.GOLD, Art.font_title(), 5)
 	info_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(info_label)
 	workshop_button = Button.new()
 	workshop_button.icon = Art.tex("icons/workshop")
@@ -186,6 +192,10 @@ func _refresh() -> void:
 	hp_label.text = "%d/%d" % [run.hp, run.max_hp]
 	deck_count_label.text = str(run.deck.size())
 	gold_label.text = str(run.gold)
+	for c in relic_bar.get_children():
+		c.queue_free()
+	for id in run.relics:
+		relic_bar.add_child(Art.relic_icon(data, id, 38))
 	info_label.text = "已赢 %d 场　·　%s" % [run.battles_won,
 		"还没出发" if run.current == "" else "第 %d 层" % (int(run.node(run.current).floor) + 1)]
 
@@ -261,7 +271,7 @@ func _on_node(id: String) -> void:
 		"combat", "elite", "boss":
 			_start_battle(id)
 		"treasure":
-			_show_reward("宝箱：选一个高级符文，另送一个符文")
+			_show_reward("王座宝箱：选一件改写规则的遗物" if run._reward_type() == "throne" else "宝箱：选一件遗物，另送一个符文")
 		"rest":
 			_show_rest()
 		"shop":
@@ -281,7 +291,7 @@ func _open_battle(id: String) -> void:
 	battle_ui.data = data
 	battle_ui.run_mode = true
 	add_child(battle_ui)
-	battle_ui.start_run_battle(run.encounter_for(id), run.deck, run.hp, run.codex)
+	battle_ui.start_run_battle(run.encounter_for(id), run.deck, run.hp, run.codex, run.relics)
 	battle_ui.finished.connect(_on_battle_finished)
 
 
@@ -369,6 +379,9 @@ func _show_reward(title: String) -> void:
 		if opt.type == "card":
 			row.add_child(_card_choice(opt))
 			continue
+		if opt.type == "relic":
+			row.add_child(_relic_choice(opt))
+			continue
 		var b := Art.choice_button(Vector2(250, 250))
 		var v := VBoxContainer.new()
 		v.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -402,7 +415,11 @@ func _show_reward(title: String) -> void:
 			_hide_overlay())
 		row.add_child(b)
 	var has_card: bool = opts.any(func(o): return o.type == "card")
-	overlay_box.add_child(_dim_hint("新卡拿到就能打，符文是固定的。" if has_card else "拿到的符文进背包，随时点右上角「编程台」镶到法典卡上。"))
+	var has_relic: bool = opts.any(func(o): return o.type == "relic")
+	var hint := "新卡拿到就能打，符文是固定的。" if has_card else "拿到的符文进背包，随时点右上角「编程台」镶到法典卡上。"
+	if has_relic:
+		hint = "遗物一直生效，不用打出。王座遗物会改写一条基本规则，但都带代价。" if run._reward_type() == "throne" else "遗物一直生效，不用打出。会和同簇的符文、遗物互相咬合。"
+	overlay_box.add_child(_dim_hint(hint))
 	var skip := Button.new()
 	skip.text = "跳过"
 	skip.custom_minimum_size = Vector2(140, 0)
@@ -411,7 +428,44 @@ func _show_reward(title: String) -> void:
 	overlay_box.add_child(skip)
 
 
-const RARITY_NAME := { "common": "普通", "uncommon": "罕见", "rare": "稀有" }
+const RARITY_NAME := { "common": "普通", "uncommon": "罕见", "rare": "稀有", "throne": "王座" }
+
+
+## 奖励里的一件遗物：图标 + 名字 + 稀有度和簇 + 效果
+func _relic_choice(opt: Dictionary) -> Button:
+	var d: Dictionary = data.relic_def(opt.relic)
+	var b := Art.choice_button(Vector2(250, 280))
+	var v := VBoxContainer.new()
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.offset_left = 16
+	v.offset_right = -16
+	v.offset_top = 18
+	v.offset_bottom = -12
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 8)
+	b.add_child(v)
+	var ic := CenterContainer.new()
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var icon := Art.relic_icon(data, opt.relic, 84)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.add_child(icon)
+	v.add_child(ic)
+	var head := Art.label(d.name, 22, Art.GOLD, Art.font_bold(), 4)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(head)
+	var sub := Art.label("%s · %s簇" % [RARITY_NAME.get(d.rarity, ""), d.cluster], 15, Art.RARITY_BORDER.get(d.rarity, Art.DIM), Art.font_bold(), 3)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sub)
+	var body := Art.label(d.text, 15)
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size.x = 218
+	v.add_child(body)
+	b.pressed.connect(func():
+		run.take(opt)
+		_refresh()
+		_hide_overlay())
+	return b
 
 
 ## 奖励里的一张预制卡：直接画出卡面，鼠标停上去看预览
@@ -978,7 +1032,7 @@ func _show_shop() -> void:
 	head.add_child(Art.icon("icons/gold", 34))
 	head.add_child(Art.label("%d 金币" % run.gold, 22, Art.GOLD, Art.font_num(), 6))
 	overlay_box.add_child(head)
-	overlay_box.add_child(_dim_hint("每件只能买一次。符文镶到法典卡上，卡买了直接进牌组。"))
+	overlay_box.add_child(_dim_hint("每件只能买一次。符文镶到法典卡上，卡买了直接进牌组，遗物买了一直生效。"))
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -1003,6 +1057,13 @@ func _show_shop() -> void:
 		if item.type == "rune":
 			ic.add_child(Art.rune_chip(data, item.rune, 64))
 			desc = _rune_desc(item.rune)
+		elif item.type == "relic":
+			var ri := Art.relic_icon(data, item.relic, 64)
+			ri.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			ic.add_child(ri)
+			var rd: Dictionary = data.relic_def(item.relic)
+			b.tooltip_text = Art.relic_tip(data, item.relic)
+			desc = "%s　%s\n%s" % [rd.name, RARITY_NAME.get(rd.rarity, ""), rd.text]
 		else:
 			var holder := Control.new()
 			holder.custom_minimum_size = Vector2(CardView.W * 0.6, CardView.H * 0.6)

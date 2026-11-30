@@ -100,7 +100,15 @@ const TARGETED := ["damage", "burn", "mark", "echo", "detonate", "counter"]
 ##          first_group（是否本卡第一组）, relay（接力框且收到了传递）
 static func calc(data, frame: Dictionary, group: Dictionary, ctx: Dictionary) -> Dictionary:
 	var mods: Array = group.mods + ctx.get("extra_mods", [])
-	var s := { "add": 0, "mult": 1.0, "split": 0, "sweep": false, "ignite": 0, "leech": 0, "load": 0 }
+	var s := { "add": 0, "mult": 1.0, "split": 0, "sweep": false, "ignite": 0, "leech": 0, "load": 0, "hits": 1 }
+	var edef: Dictionary = data.rune_def(group.effect)
+	if edef.kind == "damage":
+		# 力量：每段 +X；千刃：多段 +1 段、每段 -2
+		s.hits = int(edef.hits)
+		s.add += int(ctx.get("strength", 0))
+		if s.hits > 1 and int(ctx.get("extra_hits", 0)) > 0:
+			s.hits += int(ctx.extra_hits)
+			s.add -= int(ctx.get("hit_penalty", 0))
 	var amp := 0
 	var played_before: int = ctx.get("played_before", 0)
 	for m in mods:
@@ -131,12 +139,22 @@ static func calc(data, frame: Dictionary, group: Dictionary, ctx: Dictionary) ->
 		s.mult *= 2.0
 	if s.sweep:
 		s.mult *= 0.6
+	# 遗物乘区：和符文的乘区分开，遗物之间相加
+	s.mult *= 1.0 + float(ctx.get("relic_amp", 0.0))
 	s.load += data.rune_load(group.effect)
 	return s
 
 
 static func apply(base: float, s: Dictionary) -> int:
-	return int(round((base + s.add) * s.mult))
+	return max(0, int(round((base + s.add) * s.mult)))
+
+
+## 双重编程：这一段第一组的第一个修饰（没有就返回 null）
+static func lead_mod(items: Array):
+	for it in items:
+		if it.type == "group":
+			return it.mods[0] if not it.mods.is_empty() else null
+	return null
 
 
 # ---------------------------------------------------------------- 文字（卡面和预览）
@@ -187,6 +205,7 @@ static func preview_text(data, card, battle = null) -> String:
 		lines.append(head + "：")
 		var first := true
 		var got_pass := false
+		var lead = lead_mod(seg.items) if battle != null and battle.rule("first_mod_all", false) else null
 		for it in seg.items:
 			if it.type == "flow":
 				var names: Array = []
@@ -196,6 +215,10 @@ static func preview_text(data, card, battle = null) -> String:
 				lines.append("  · %s：把 %s 交给%s" % [data.rune_def(it.rune).name, "、".join(names), to])
 				continue
 			var ctx := { "comp": comp, "played_before": played_before, "first_group": first }
+			if battle != null:
+				ctx.merge(battle.relic_ctx(), true)
+			if lead != null and not first:
+				ctx.extra_mods = [lead]
 			if si == 0 and first and not received.is_empty():
 				ctx.extra_mods = received
 				got_pass = true
@@ -217,7 +240,7 @@ static func describe_group(data, frame: Dictionary, g: Dictionary, ctx: Dictiona
 	match def.kind:
 		"damage":
 			var n: int = apply(v, s)
-			text = "%s：%d 伤害" % [def.name, n] if int(def.hits) == 1 else "%s：%d 伤害 ×%d 次" % [def.name, n, int(def.hits)]
+			text = "%s：%d 伤害" % [def.name, n] if int(s.hits) == 1 else "%s：%d 伤害 ×%d 次" % [def.name, n, int(s.hits)]
 		"block": text = "%s：获得 %d 格挡" % [def.name, apply(v, s)]
 		"burn": text = "%s：挂 %d 层燃烧" % [def.name, apply(v, s)]
 		"mark": text = "%s：标记 +%d" % [def.name, apply(v, s)]
@@ -225,7 +248,7 @@ static func describe_group(data, frame: Dictionary, g: Dictionary, ctx: Dictiona
 			var src := "本回合所有卡伤害总和" if frame.get("trait", "") == "finisher" else "上一张卡的伤害"
 			var read_v := 0
 			if battle != null:
-				read_v = battle.turn_damage if frame.get("trait", "") == "finisher" else battle.last_damage
+				read_v = battle.turn_damage if frame.get("trait", "") == "finisher" else battle.last_damage + (battle.prev_damage if battle.rule("echo_two", false) else 0)
 			text = "%s：%s 的 %d%%（现在约 %d 伤害）" % [def.name, src, v, apply(read_v * v / 100.0, s)]
 		"detonate": text = "%s：燃烧层数 ×%d 的伤害，并清除燃烧（×%.1f）" % [def.name, v, s.mult]
 		"counter":

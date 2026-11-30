@@ -7,9 +7,12 @@ const Battle = preload("res://scripts/core/battle.gd")
 const AI = preload("res://scripts/sim/ai_player.gd")
 
 
-static func play(data, seed_value: int) -> RefCounted:
+## start_relics：开局就带着这些遗物（模拟器测单件遗物强度用）
+static func play(data, seed_value: int, start_relics: Array = []) -> RefCounted:
 	var run = RunState.new()
 	run.start(data, seed_value)
+	for id in start_relics:
+		run.add_relic(id)
 	var guard := 0
 	while run.result == "" and guard < 40:
 		guard += 1
@@ -20,7 +23,7 @@ static func play(data, seed_value: int) -> RefCounted:
 			"combat", "elite", "boss":
 				var b = Battle.new()
 				b.quiet = true
-				b.setup(data, run.encounter_for(id), run.deck, seed_value * 100 + guard, run.hp, run.codex)
+				b.setup(data, run.encounter_for(id), run.deck, seed_value * 100 + guard, run.hp, run.codex, run.relics)
 				AI.play_battle(b)
 				run.after_battle(b.result, b.player.hp, { "turns": b.turn, "backlash": b.backlash_count })
 				if run.result == "":
@@ -37,7 +40,7 @@ static func play(data, seed_value: int) -> RefCounted:
 				if res.fight:
 					var b = Battle.new()
 					b.quiet = true
-					b.setup(data, run.encounter_for(id), run.deck, seed_value * 100 + guard, run.hp, run.codex)
+					b.setup(data, run.encounter_for(id), run.deck, seed_value * 100 + guard, run.hp, run.codex, run.relics)
 					AI.play_battle(b)
 					run.after_battle(b.result, b.player.hp, { "turns": b.turn, "backlash": b.backlash_count })
 					if run.result == "":
@@ -88,6 +91,8 @@ static func _take_reward(run) -> void:
 		for o in opts:
 			if o.type == "card" and best.type == "card" and int(rank.get(o.card.rarity, 0)) > int(rank.get(best.card.rarity, 0)):
 				best = o
+			if o.type == "relic" and best.type == "relic" and int(rank.get(run.data.relic_def(o.relic).rarity, 0)) > int(rank.get(run.data.relic_def(best.relic).rarity, 0)):
+				best = o
 		run.take(best)
 	var extra = run.bonus_rune()
 	if extra != null:
@@ -105,6 +110,8 @@ static func _shop(run) -> void:
 	for i in idx:
 		var item: Dictionary = run.shop[i]
 		if item.type == "rune" and run.data.runes[item.rune.id].cat in ["effect", "modifier"]:
+			run.buy(i)
+		elif item.type == "relic":
 			run.buy(i)
 	_auto_socket(run)
 
