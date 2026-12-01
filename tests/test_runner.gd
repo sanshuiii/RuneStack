@@ -30,6 +30,7 @@ func _init() -> void:
 	test_enemy_passives(data)
 	test_clone_independent(data)
 	test_codex(data)
+	test_codex_deck(data)
 	test_relics(data)
 	test_relic_rewards(data)
 	test_ai_battles(data)
@@ -385,7 +386,26 @@ func test_shop_and_events(data) -> void:
 
 
 ## 法典卡：常驻法典栏，每回合每张能打一次，不进牌堆
+## 法典放进牌堆（默认）：和普通卡一样抽打弃，第一回合一定在手里
+func test_codex_deck(data) -> void:
+	var old = data.config.get("codex_mode", "zone")
+	data.config.codex_mode = "deck"
+	var b = Battle.new()
+	b.quiet = true
+	b.setup(data, "e_moss_bone", [], 5)
+	check(b.codex.is_empty(), "牌堆模式：法典栏是空的")
+	var i: int = b.hand.map(func(c): return c.is_codex(data)).find(true)
+	check(i >= 0, "牌堆模式：第一回合法典一定在手里")
+	var total: int = b.draw_pile.size() + b.hand.size() + b.discard_pile.size()
+	check(total == data.starting_deck.size() + 1, "牌堆模式：法典算进牌组张数")
+	var c = b.hand[i]
+	check(b.play_card(i, 0) and b.discard_pile.has(c), "牌堆模式：打出后进弃牌堆")
+	data.config.codex_mode = old
+
+
 func test_codex(data) -> void:
+	var old_mode = data.config.get("codex_mode", "zone")
+	data.config.codex_mode = "zone"
 	var b = Battle.new()
 	b.quiet = true
 	b.setup(data, "e_moss_bone", [], 3)
@@ -427,6 +447,7 @@ func test_codex(data) -> void:
 	var hp3: int = b3.enemies[0].hp
 	b3.play_codex(0, 0)
 	check(b3.enemies[0].hp == hp3 - 12, "预制卡把增幅传递给法典卡：6 ×2 = 12")
+	data.config.codex_mode = old_mode
 
 
 ## 带遗物的战斗：make() 之后装上遗物，再补发一次「战斗开始」

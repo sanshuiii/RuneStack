@@ -93,8 +93,10 @@ func setup(p_data, encounter_id := "", deck: Array = [], seed_value: int = -1, p
 	if codex_cards == null:
 		codex_cards = [data.run.codex.start]
 	codex.clear()
+	var codex_in_deck := String(data.config.get("codex_mode", "zone")) == "deck"
 	for d in codex_cards:
-		codex.append(Card.from_dict(d))
+		if not codex_in_deck:
+			codex.append(Card.from_dict(d))
 	codex_used = []
 	codex_used.resize(codex.size())
 	codex_used.fill(false)
@@ -111,6 +113,10 @@ func setup(p_data, encounter_id := "", deck: Array = [], seed_value: int = -1, p
 			innate.append(c)
 		else:
 			draw_pile.append(c)
+	if codex_in_deck:
+		# 法典洗进牌堆，但第一回合一定在手里（固有），开局不至于空等
+		for d in codex_cards:
+			innate.append(Card.from_dict(d))
 	_shuffle(draw_pile)
 	draw_pile.append_array(innate)   # 固有：放在牌堆顶，第一回合一定抽到
 

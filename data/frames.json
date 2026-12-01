@@ -11,5 +11,5 @@
   "ember": {"name": "余烬", "cost": 1, "slots": 3, "role": "特殊", "trait": "oneshot", "trait_text": "一次性：打出后烧毁，本卡数值 ×2"},
   "loop": {"name": "回环", "cost": 1, "slots": 2, "role": "特殊", "trait": "loop", "trait_text": "循环：打出后放到抽牌堆顶"},
   "curse": {"name": "诅咒", "cost": 1, "slots": 0, "role": "负面", "trait": "curse", "trait_text": "反噬塞进牌组的废牌，打出后烧毁"},
-  "codex": {"name": "法典", "cost": 2, "slots": 4, "role": "法典", "trait": "codex", "trait_text": "法典：常驻在手牌左边，不进牌堆，每回合可以打出 1 次"}
+  "codex": {"name": "法典", "cost": 2, "slots": 4, "role": "法典", "trait": "codex", "trait_text": "法典：能在编程台上改写符文的卡。战斗第一回合一定在手里"}
 }

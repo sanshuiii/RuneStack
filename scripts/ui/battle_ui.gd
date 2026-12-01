@@ -163,7 +163,10 @@ func _build_ui() -> void:
 	top.add_child(top_row)
 	top_label = Art.label("", 20, Art.GOLD, Art.font_title(), 5)
 	top_row.add_child(top_label)
-	var hint := Art.label("点敌人选目标 · 鼠标停在卡上看预览 · 点卡打出 · 左边金框是法典卡：先打普通卡充能，每回合各一次", 15, Art.DIM)
+	var hint_text := "点敌人选目标 · 鼠标停在卡上看预览 · 点卡打出 · 金框是法典卡"
+	if String(data.config.get("codex_mode", "zone")) == "zone":
+		hint_text += "：先打普通卡充能，每回合各一次"
+	var hint := Art.label(hint_text, 15, Art.DIM)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top_row.add_child(hint)
