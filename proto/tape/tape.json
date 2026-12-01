@@ -1,0 +1,23 @@
+{
+  "_说明": "程序栏小原型的数据。tapes = 可选的程序栏（符文从左到右，修饰挂在后面紧跟的效果上，一个效果加它前面的修饰 = 一步）；cards = 指令卡；deck = 牌组（id 列表）。ops：run 执行 n 步（mult 倍率）/ skip 指针前进 n 步不执行 / back 指针后退 n 步 / repeat 再执行刚才那步 / swap 交换指针处和下一步 / damage 直接伤害 / block 格挡 / draw 抽牌 / load 加负荷。指针跨回合保留；跑过最后一步回到开头，并 +wrap_load 负荷（重新装填）。",
+  "wrap_load": 2,
+  "enemy": { "type": "bone", "hp": 140 },
+  "tapes": {
+    "fire": { "name": "火：铺垫再引爆", "runes": [ { "id": "scorch", "level": 1 }, { "id": "amplify", "level": 1 }, { "id": "slash", "level": 1 }, { "id": "scorch", "level": 1 }, { "id": "detonate", "level": 1 }, { "id": "guard", "level": 1 } ] },
+    "blade": { "name": "刃：多段和大招", "runes": [ { "id": "power", "level": 1 }, { "id": "jab", "level": 1 }, { "id": "slash", "level": 1 }, { "id": "guard", "level": 1 }, { "id": "amplify", "level": 1 }, { "id": "heavy", "level": 1 }, { "id": "insight", "level": 1 } ] },
+    "mixed": { "name": "混合：标记 + 回响", "runes": [ { "id": "mark", "level": 2 }, { "id": "heavy", "level": 1 }, { "id": "echo", "level": 1 }, { "id": "guard", "level": 1 }, { "id": "cool", "level": 1 }, { "id": "slash", "level": 1 } ] }
+  },
+  "cards": {
+    "run2":   { "name": "执行", "cost": 1, "text": "从指针往后执行 2 步", "ops": [ { "op": "run", "n": 2 } ] },
+    "run1":   { "name": "单步", "cost": 0, "text": "执行 1 步", "ops": [ { "op": "run", "n": 1 } ] },
+    "run3":   { "name": "全速", "cost": 2, "text": "执行 3 步，负荷 +2", "ops": [ { "op": "load", "n": 2 }, { "op": "run", "n": 3 } ] },
+    "boost":  { "name": "超频", "cost": 2, "text": "执行 1 步，数值 ×2", "ops": [ { "op": "run", "n": 1, "mult": 2.0 } ] },
+    "skip":   { "name": "跳过", "cost": 0, "text": "指针前进 1 步（不执行），抽 1 张", "ops": [ { "op": "skip", "n": 1 }, { "op": "draw", "n": 1 } ] },
+    "back":   { "name": "倒带", "cost": 1, "text": "指针后退 2 步", "ops": [ { "op": "back", "n": 2 } ] },
+    "repeat": { "name": "重复", "cost": 1, "text": "再执行一次刚才那步（指针不动）", "ops": [ { "op": "repeat" } ] },
+    "swap":   { "name": "交换", "cost": 0, "text": "交换指针处和下一步（永久改写程序栏）", "ops": [ { "op": "swap" } ] },
+    "strike": { "name": "斩击·执行", "cost": 1, "text": "造成 4 伤害，然后执行 1 步", "ops": [ { "op": "damage", "n": 4 }, { "op": "run", "n": 1 } ] },
+    "guard":  { "name": "架势", "cost": 1, "text": "获得 6 格挡", "ops": [ { "op": "block", "n": 6 } ] }
+  },
+  "deck": [ "run2", "run2", "run2", "run1", "run1", "run3", "boost", "skip", "back", "repeat", "swap", "strike", "strike", "guard" ]
+}
