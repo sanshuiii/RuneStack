@@ -197,7 +197,11 @@ static func preview_text(data, card, battle = null) -> String:
 			match td.event:
 				"hit": head += "（每次打出最多 %d 次）" % cap
 				"burned": head += "（每场最多 %d 次）" % cap
-				_: head += "（须在手牌中，每回合 %d 次）" % cap
+				_:
+					if card.is_codex(data) and data.config.get("codex_passive_needs_play", false):
+						head += "（%s打出过这本法典才生效，每回合 %d 次）" % ["上回合" if td.event == "turn_start" else "本回合", cap]
+					else:
+						head += "（须在手牌中，每回合 %d 次）" % cap
 		if seg.items.is_empty():
 			if si == 0:
 				lines.append("打出时：什么也不做")

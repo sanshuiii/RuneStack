@@ -7,5 +7,9 @@
   "backlash_type": "enemy_strength",
   "backlash_enemy_strength": 2,
   "backlash_self_damage": 4,
-  "_backlash_type_options": "enemy_strength（敌人力量+2） / self_damage（自己掉血） / curse（往弃牌堆塞一张诅咒牌）"
+  "_backlash_type_options": "enemy_strength（敌人力量+2） / self_damage（自己掉血） / curse（往弃牌堆塞一张诅咒牌）",
+  "codex_charge": 2,
+  "codex_passive_needs_play": true,
+  "codex_passive_load": 0,
+  "_codex_说明": "法典平衡开关。codex_charge = 每回合先打出几张普通卡，法典才能打（0 = 随时能打）；codex_passive_needs_play = 法典上的被动触发（回合开始/结束、敌人倒下）只在打出过这本法典时才生效（回合开始看上回合）；codex_passive_load = 法典上的被动每触发一次额外加多少负荷"
 }

@@ -393,24 +393,37 @@ func test_codex(data) -> void:
 	var total: int = b.draw_pile.size() + b.hand.size() + b.discard_pile.size()
 	check(total == data.starting_deck.size(), "法典卡不在牌堆里")
 	var hp: int = b.enemies[0].hp
-	check(b.play_codex(0, 0), "能打出法典卡")
+	check(not b.can_play_codex(0), "没充能时法典不能打")
+	b.charge = b.codex_charge_need()
+	check(b.play_codex(0, 0), "充能后能打出法典卡")
 	# 灼烧 5 层，再引爆 5×2 = 10 伤害
 	check(b.enemies[0].hp == hp - 10 and b.enemies[0].burn == 0, "火之法典：灼烧 5 再引爆 10")
 	check(not b.can_play_codex(0) and b.codex.size() == 1, "同一回合不能再打，打完还在法典栏")
 	check(not b.discard_pile.has(b.codex[0]), "法典卡不进弃牌堆")
 	b.end_turn()
 	if b.result == "":
-		check(b.can_play_codex(0), "下回合又能打")
+		check(b.charge == 0 and not b.can_play_codex(0), "下回合充能清零")
+		b.charge = b.codex_charge_need()
+		check(b.can_play_codex(0), "下回合充能后又能打")
 	# 法典卡上的「回合结束时」在法典栏里也会触发
 	var b2 = Battle.new()
 	b2.quiet = true
 	b2.setup(data, "e_moss_bone", [], 3, -1, [{ "name": "守", "frame": "codex", "slots": 4, "runes": [r("slash"), r("turn_end"), r("guard")] }])
-	check(b2.preview_turn_end_block() > 0, "法典卡的回合结束时触发")
+	b2.hand.clear()
+	check(b2.preview_turn_end_block() == 0, "没打出过的法典：回合结束时不触发")
+	b2.codex_used[0] = true
+	check(b2.preview_turn_end_block() > 0, "打出过的法典：回合结束时触发")
+	# 普通卡打出才充能，诅咒不算
+	var b4 = make(data, [card("basic", [r("slash")]), Card.new("curse", [], "诅咒")])
+	b4.play_card(0, 0)
+	b4.play_card(0, 0)
+	check(b4.charge == 1, "普通卡充能，诅咒不算")
 	# 传递能交给法典卡
 	var b3 = make(data, [card("opener", [r("pass"), r("amplify")])])
 	b3.codex = [Card.from_dict({ "name": "斩", "frame": "codex", "slots": 4, "runes": [r("slash")] })]
 	b3.codex_used = [false]
 	b3.play_card(0, 0)
+	b3.charge = 2
 	var hp3: int = b3.enemies[0].hp
 	b3.play_codex(0, 0)
 	check(b3.enemies[0].hp == hp3 - 12, "预制卡把增幅传递给法典卡：6 ×2 = 12")

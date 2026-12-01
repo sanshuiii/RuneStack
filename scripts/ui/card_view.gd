@@ -15,7 +15,8 @@ signal hovered(on: bool)
 var playable := true
 var dim_label: Label
 var glow: Panel
-var used_mark: Control   # 法典卡：本回合已用
+var used_mark: Control   # 法典卡：本回合已用 / 还没充能
+var used_text: Label
 
 
 func setup(data, card, show_cost := true) -> void:
@@ -144,10 +145,10 @@ func setup(data, card, show_cost := true) -> void:
 		used_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		used_mark.visible = false
 		add_child(used_mark)
-		var ul := Art.title("已用", 34, Art.DIM)
-		ul.size = Vector2(W, 50)
-		ul.position = Vector2(0, 92)
-		used_mark.add_child(ul)
+		used_text = Art.title("已用", 34, Art.DIM)
+		used_text.size = Vector2(W, 50)
+		used_text.position = Vector2(0, 92)
+		used_mark.add_child(used_text)
 
 	mouse_entered.connect(func(): hovered.emit(true))
 	mouse_exited.connect(func(): hovered.emit(false))
@@ -160,8 +161,15 @@ func set_playable(p: bool, show_glow := true) -> void:
 
 
 func set_used(u: bool) -> void:
+	set_mark("已用" if u else "")
+
+
+## 法典卡上的大字：已用 / 充能 1/2；空字符串 = 不显示
+func set_mark(text: String) -> void:
 	if used_mark != null:
-		used_mark.visible = u
+		used_mark.visible = text != ""
+		used_text.text = text
+		used_text.add_theme_color_override("font_color", Art.DIM if text == "已用" else Color("8fe6ff"))
 
 
 ## 点了不能打出的卡：左右抖一下

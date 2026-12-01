@@ -28,6 +28,8 @@ var exhaust_pile: Array = []  # 烧毁区：本场战斗不再回来（除非「
 # 法典栏：法典卡不进牌堆，常驻在这里，每张每回合能打一次
 var codex: Array = []
 var codex_used: Array = []    # 和 codex 一一对应：本回合打过没有
+var codex_used_last: Array = []   # 上回合打过没有（「回合开始时」看它）
+var charge := 0               # 本回合打出的普通卡数：攒够 codex_charge 张，法典才能打
 
 var energy := 0
 var load_meter := 0
@@ -96,6 +98,7 @@ func setup(p_data, encounter_id := "", deck: Array = [], seed_value: int = -1, p
 	codex_used = []
 	codex_used.resize(codex.size())
 	codex_used.fill(false)
+	codex_used_last = codex_used.duplicate()
 
 	draw_pile.clear()
 	hand.clear()
@@ -131,6 +134,8 @@ func start_player_turn() -> void:
 	load_meter = max(0, load_meter - int(data.config.load_decay_per_turn) - int(rule("load_decay", 0)))
 	_update_overheat()
 	played_this_turn = 0
+	charge = 0
+	codex_used_last = codex_used.duplicate()
 	codex_used.fill(false)
 	combos_this_turn = []
 	board_fires = {}
@@ -188,7 +193,14 @@ var board_fires := {}   # 「敌人倒下时」这类随时可能发生的战局
 func can_play_codex(i: int) -> bool:
 	if result != "" or i < 0 or i >= codex.size() or codex_used[i]:
 		return false
+	if charge < codex_charge_need():
+		return false
 	return energy >= int(data.frames[codex[i].frame_id].cost)
+
+
+## 法典要先「充能」：本回合打出几张普通卡之后才能打
+func codex_charge_need() -> int:
+	return int(data.config.get("codex_charge", 0))
 
 
 ## 打出法典栏里第 i 张：和普通卡一样结算，只是不离开法典栏，本回合不能再打
@@ -211,6 +223,8 @@ func play_card(hand_index: int, target_index: int) -> bool:
 	var frame: Dictionary = data.frames[card.frame_id]
 	energy -= card_cost(card)
 	hand.remove_at(hand_index)
+	if frame.get("trait", "") != "curse":
+		charge += 1
 	if not _resolve(card, target_index):
 		_emit_changed()
 		return true
@@ -549,6 +563,12 @@ func _run_board(event: String) -> void:
 	for card in codex + hand.duplicate():
 		if result != "" or not (hand.has(card) or codex.has(card)):
 			continue
+		var ci: int = codex.find(card)
+		if ci >= 0 and data.config.get("codex_passive_needs_play", false):
+			# 法典上的被动：本回合（回合开始看上回合）打出过这本法典才生效
+			var armed: bool = codex_used_last[ci] if event == "turn_start" else codex_used[ci]
+			if not armed:
+				continue
 		var prog: Dictionary = RP.program_of(data, card)
 		var frame: Dictionary = data.frames[card.frame_id]
 		for si in range(1, prog.segments.size()):
@@ -570,7 +590,7 @@ func _run_board(event: String) -> void:
 					break
 				steps = 0
 				add_log("「%s」%s 触发" % [card.display_name(data), td.name])
-				add_load(data.rune_load(seg.trigger))
+				add_load(data.rune_load(seg.trigger) + (int(data.config.get("codex_passive_load", 0)) if ci >= 0 else 0))
 				run_items(card, frame, seg.items, t, { "comp": float(td.comp), "played_before": played_this_turn })
 
 
@@ -967,6 +987,8 @@ func clone() -> RefCounted:
 	b.exhaust_pile = _copy_cards(exhaust_pile, cmap)
 	b.codex = _copy_cards(codex, cmap)
 	b.codex_used = codex_used.duplicate()
+	b.codex_used_last = codex_used_last.duplicate()
+	b.charge = charge
 	b.energy = energy
 	b.load_meter = load_meter
 	b.turn = turn

@@ -163,7 +163,7 @@ func _build_ui() -> void:
 	top.add_child(top_row)
 	top_label = Art.label("", 20, Art.GOLD, Art.font_title(), 5)
 	top_row.add_child(top_label)
-	var hint := Art.label("点敌人选目标 · 鼠标停在卡上看预览 · 点卡打出 · 左边金框是法典卡，每回合各一次", 15, Art.DIM)
+	var hint := Art.label("点敌人选目标 · 鼠标停在卡上看预览 · 点卡打出 · 左边金框是法典卡：先打普通卡充能，每回合各一次", 15, Art.DIM)
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top_row.add_child(hint)
@@ -563,7 +563,7 @@ func _play_at(i: int) -> bool:
 func _hand_key() -> Array:
 	var key: Array = []
 	for i in battle.codex.size():
-		key.append([battle.codex[i], battle.codex_used[i]])
+		key.append([battle.codex[i], battle.codex_used[i], mini(battle.charge, battle.codex_charge_need())])
 	for c in battle.hand:
 		key.append([c, c.sealed, c.runes.size()])
 	return key
@@ -592,7 +592,13 @@ func _refresh_hand() -> void:
 		var cv = CardView.new()
 		cv.setup(data, shown[i])
 		if i < _nc():
-			cv.set_used(battle.codex_used[i])
+			var need: int = battle.codex_charge_need()
+			if battle.codex_used[i]:
+				cv.set_mark("已用")
+			elif battle.charge < need:
+				cv.set_mark("充能 %d/%d" % [battle.charge, need])
+			else:
+				cv.set_mark("")
 		cv.set_playable(_can_at(i))
 		var idx: int = i
 		cv.hovered.connect(func(on): _on_card_hover(idx, on))
@@ -707,6 +713,8 @@ func _on_card_clicked(idx: int) -> void:
 		if idx < _nc():
 			if battle.codex_used[idx]:
 				why = "本回合已用"
+			elif battle.charge < battle.codex_charge_need():
+				why = "先打 %d 张普通卡充能" % (battle.codex_charge_need() - battle.charge)
 		elif battle.hand[idx - _nc()].sealed:
 			why = "被封印"
 		_float_text(why, cv.position + Vector2(CardView.W / 2, -10), Art.PURPLE if why != "能量不足" else Color("ff8a5a"), 26)
